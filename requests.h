@@ -37,6 +37,12 @@ void handle_request(int socket) {
 
     std::cout << raw_headers << std::endl;
 
+//    if (raw_headers.rfind("OPTIONS ", 0) != 0) {
+//	send_http_response_extra(socket, 200, "OK", "Access-Control-Allow-Origin: *", "");
+//	close(socket);
+//	return;
+//    }
+
     if (raw_headers.rfind("POST ", 0) != 0 && raw_headers.rfind("GET ", 0) != 0) {
         send_http_response(socket, 405, "Method Not Allowed", "Expected POST or GET request.\\n");
         close(socket);
@@ -46,6 +52,14 @@ void handle_request(int socket) {
     KeyValueMap header_map;
     header_parser(raw_headers, header_map);
    
+    if (raw_headers.find("/ ", 0) != std::string::npos) {
+	std::ifstream f("./index.html");
+	std::stringstream index;
+	index << f.rdbuf();
+	f.close();
+	send_http_response(socket, 200, "OK", index.str(), TEXT_HTML);
+        return;
+    }
     if (raw_headers.find("/api/index ", 0) != std::string::npos) {
         index_request(socket, header_map, body);
         return;

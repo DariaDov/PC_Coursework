@@ -11,12 +11,11 @@ struct OllamaTask {
 
 sockaddr_in ollama_addr = {
     .sin_family = AF_INET,
-    .sin_port = htons(11434),
-    .sin_addr = {.s_addr = inet_addr("127.0.0.1")}
+    .sin_port = htons(ollama_port),
+    .sin_addr = {.s_addr = inet_addr(ollama_host.c_str())}
 };
 
 using OllamaThreadPool = ThreadPool<OllamaTask>;
-std::string model_name = "hf.co/s-emanuilov/query-expansion-Qwen2.5-7B-GGUF:Q8_0";
 
 OllamaThreadPool ollama_service;
 
@@ -53,11 +52,11 @@ int ollama_worker(OllamaTask& task) {
         "think": false,
         "keep_alive": "60m",
         "stream": false
-    }})", model_name, task.query);
+    }})", ollama_model, task.query);
 
     std::string http_request =
         "POST /api/generate HTTP/1.1\r\n"
-        "Host: localhost:11434\r\n"
+        "Host: " + ollama_host + ":" + std::to_string(ollama_port) + "\r\n"
         "Content-Type: application/json\r\n"
         "Content-Length: " + std::to_string(json_body.length()) + "\r\n"
         "Connection: close\r\n\r\n" + json_body;

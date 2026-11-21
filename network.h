@@ -7,26 +7,30 @@
 #include "data.h"
 #include "string_utils.h"
 
-#define MY_PORT 5000
 #define CONTENT_LENGH "content-length"
 #define CONTENT_TYPE "content-type"
 #define MULTYPART_BOUNDARY_PREFIX "boundary="
 #define CONTENT_DISPOSITION "content-disposition"
 #define TEXT_PLAIN "text/plain"
+#define TEXT_HTML "text/html"
 #define APPLICATION_JSON "application/json"
 
 sockaddr_in serv_addr = {
     .sin_family = AF_INET,
-    .sin_port = htons(MY_PORT),
-    .sin_addr = {.s_addr = inet_addr("127.0.0.1")}
+    .sin_port = htons(listen_port),
+    .sin_addr = {.s_addr = inet_addr(listen_address.c_str())}
 };
 
-void send_http_response(int client, int status, const std::string& status_text, const std::string& body, std::string content_type=TEXT_PLAIN) {
+void send_http_response_extra(int client, int status, const std::string& status_text, const std::string& extra_headers, const std::string& body, const std::string& content_type=TEXT_PLAIN) {
     std::string response = "HTTP/1.1 " + std::to_string(status) + " " + status_text + "\r\n"
-        "Content-Type: " + content_type + "\r\n"
+        "Content-Type: " + content_type + "\r\n" + extra_headers + (extra_headers.size() ? "\r\n" : "") +
         "Content-Length: " + std::to_string(body.size()) + "\r\n"
         "Connection: close\r\n\r\n" + body;
     send(client, response.c_str(), static_cast<int>(response.size()), 0);
+}
+
+void send_http_response(int client, int status, const std::string& status_text, const std::string& body, const std::string& content_type=TEXT_PLAIN) {
+    send_http_response_extra(client, status, status_text, "", body, content_type); 
 }
 
 void header_parser(const std::string& headers, KeyValueMap& header_map) {

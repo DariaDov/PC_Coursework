@@ -1,16 +1,8 @@
 #pragma once
-#include <iostream>
-#include <sstream>
-#include <string>
 #include <thread>
-#include <vector>
-#include <cstring>
 #include <sys/socket.h>
 #include <unistd.h>
-#include <set>
-#include <map>
-#include <functional>
-#include <ranges>
+#include <fstream>
 #include "string_utils.h"
 #include "network.h"
 #include "data.h"
@@ -25,16 +17,17 @@ struct IndexTask {
 
     IndexTask() {}
     IndexTask(const IndexTask& src): start_pos(src.start_pos), end_pos(src.end_pos), dataset(src.dataset) {}
-    IndexTask(IndexTask&& src): start_pos(src.start_pos), end_pos(src.end_pos), dataset(src.dataset) {}
     IndexTask(size_t start_pos, size_t end_pos, const std::string* dataset): start_pos(start_pos), end_pos(end_pos), dataset(dataset) {}
-
-    constexpr IndexTask& operator=(const IndexTask& src) {
-        this->start_pos = src.start_pos;
-        this->end_pos = src.end_pos;
-        this->dataset = src.dataset;
-        return *this;
-    }
 };
+
+void load_stop_words() {
+    std::ifstream f(stop_words_file);
+    std::string wrd;
+    while (f >> wrd) {
+	stop_words.insert(wrd);
+    }
+    f.close();     
+}
 
 int dataset_parsing(const IndexTask& task) {
     size_t from = task.start_pos;
@@ -116,7 +109,7 @@ int index_task_producer(const std::string& file_data, IndexThreadPool& thread_po
         }
         end_pos--;
 
-        IndexTask task(start_pos, end_pos, &file_data);
+        IndexTask task{start_pos, end_pos, &file_data};
         thread_pool.enqueue(task);
         cnt++;
         start_pos = end_pos + 1;
@@ -125,7 +118,7 @@ int index_task_producer(const std::string& file_data, IndexThreadPool& thread_po
 
 void index_request(int socket, const KeyValueMap& header_map, std::string& body) {
     if (!header_map.contains(CONTENT_LENGH) || !header_map.contains(CONTENT_TYPE)) {
-        send_http_response(socket, 400, "Bad Request", "Missing Content-Length or Content-Type.\n");
+        send_http_response(socket, 400, "Bad Request", "", "Missing Content-Length or Content-Type.\n");
         close(socket);
         return;
     }
@@ -224,8 +217,8 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
     send_http_response(socket, 200, "OK", "");
     close(socket);
 
-    // text_index.print_stats(); //
-    // tag_index.print_stats();
+    text_index.print_stats(); //
+    tag_index.print_stats();
 
     index_stat.documents = books.size();
     index_stat.index_build_time_ms = dur;

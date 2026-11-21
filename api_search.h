@@ -14,10 +14,22 @@ using ScoreMap = std::map<int, int>;
 ScoreMap get_score(const StringSet& words, const IndexMap& index) {
     std::map<int, int> scores;
 
+    // find score base
+    // the more the word is met in the documents the less score it will get (score = score_base - word_found)
+    // i.e. most used words get less score
+    // so the score base is equal to the number the most used word is found in the document + 1
+    size_t score_base = 0;
+    for (auto word: words) {
+	auto w_score = index.at(word).size();
+	if (w_score > score_base) score_base = w_score;
+    }
+    score_base++;
+
     for (auto word: words) {
         auto w_index = index.at(word);
         for (int i = 0; i < w_index.size(); i++) {
-            scores[w_index[i]]++;
+            //scores[w_index[i]]++;
+	    scores[w_index[i]] += score_base - w_index.size();
         }
     }
 
@@ -126,16 +138,28 @@ void search_request(int socket, const KeyValueMap& header_map, std::string& body
     std::string json_output = "{ \"results\": [\n";
 
     for (int i = 0; i < std::min((size_t)MAX_SEARCH_RESULT, scores.size()); i++) {
-        // { "results": [{"doc_id": "...", "score": 0.95, "snippet": "..."}], "time_ms": 56 }
-        json_output.append(std::format("{{\n\"doc_id\": \"{}\",\n\"score\": {},\n\"snippet\": \"{}\"\n}}\n", 
+        json_output.append(std::format(
+R"({{
+"doc_id": "{}",
+"score": {},
+"year": {},
+"title": "{}",
+"snippet": "{}"
+}},
+)",
             scores[i].first,
             scores[i].second,
+	    to_json_string(books[scores[i].first].year),
+	    to_json_string(books[scores[i].first].title),
             to_json_string(books[scores[i].first].text.substr(0, 500))
         ));
     }
-
+    if (json_output[json_output.size()-2] == ',') {
+	json_output.pop_back();
+	json_output.pop_back();
+    }
     json_output.append(std::format("],\n\"time_ms\": {}\n}}\n", dur));
 
-    send_http_response(socket, 200, "OK", json_output, APPLICATION_JSON);
+    send_http_response_extra(socket, 200, "OK", "Access-Control-Allow-Origin: *", json_output, APPLICATION_JSON);
     close(socket);
 }

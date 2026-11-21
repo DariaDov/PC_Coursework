@@ -26,3 +26,18 @@ using KeyValueMap = std::map<std::string, std::string>;
 using StringSet = std::set<std::string>;
 
 DataArray books;
+
+// global vars set from env vars
+#define BOOK_SEARCH_STOP_WORDS_FILE "BOOK_SEARCH_STOP_WORDS_FILE"
+std::string stop_words_file = "./stop_words.txt";
+#define BOOK_SEARCH_LISTEN_ADDRESS "BOOK_SEARCH_LISTEN_ADDRESS"
+std::string listen_address = "127.0.0.1";
+#define BOOK_SEARCH_LISTEN_PORT "BOOK_SEARCH_LISTEN_PORT"
+int listen_port = 5000;
+#define BOOK_SEARCH_OLLAMA_HOST "BOOK_SEARCH_OLLAMA_HOST"
+std::string ollama_host = "127.0.0.1";
+#define BOOK_SEARCH_OLLAMA_PORT "BOOK_SEARCH_OLLAMA_PORT"
+int ollama_port = 11434;
+#define BOOK_SEARCH_OLLAMA_MODEL "BOOK_SEARCH_OLLAMA_MODEL"
+std::string ollama_model = "hf.co/s-emanuilov/query-expansion-Qwen2.5-7B-GGUF:Q8_0";
+

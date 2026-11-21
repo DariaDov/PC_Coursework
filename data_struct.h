@@ -161,21 +161,22 @@ public:
         }
     }
 
-    void print_stats() {
+    void print_stats(bool full = false) {
         std::shared_lock lock(mtx);
         int keys = 0;
         int cells = 0;
         for (int i = 0; i <= last_element_index; i++) {
-            std::cout << i << ":" << data[i].size();
-            for (int n = 0; n < data[i].size(); n++) {
-                std::cout << ": " << data[i][n].first << " (" << data[i][n].second.size() << ") ";
-            }
-            if (data[i].size() > 0) {
+	    if (full) {
+                std::cout << i << ":" << data[i].size();
+	        for (int n = 0; n < data[i].size(); n++) {
+    	            std::cout << ": " << data[i][n].first << " (" << data[i][n].second.size() << ") ";
+        	}
+                std::cout << std::endl;
+	    }
+    	    if (data[i].size() > 0) {
                 keys += data[i].size();
                 cells++;
-            }
-            
-            std::cout << std::endl;
+    	    }
         }
 
         std::cout << "avg: " << ((float) keys) / cells << std::endl;
@@ -215,10 +216,10 @@ public:
     }
 };
 
-using StopWords = HashMap<std::string, int>;
+using StopWords = std::set<std::string>;
 using IndexMap = HashMap<std::string, ThreadSafeVector<std::size_t>>;
 
 StopWords stop_words;
 
-IndexMap tag_index(10);
-IndexMap text_index(16);
+IndexMap tag_index(20);
+IndexMap text_index(21);
