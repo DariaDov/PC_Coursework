@@ -4,6 +4,7 @@
 #include <vector>
 #include <map>
 #include <set>
+#include <shared_mutex>
 #include "data_struct.h"
 #include "thread_pool.h"
 
@@ -27,6 +28,8 @@ using StringSet = std::set<std::string>;
 
 DataArray books;
 
+std::shared_mutex index_mtx;
+
 // global vars set from env vars
 #define BOOK_SEARCH_STOP_WORDS_FILE "BOOK_SEARCH_STOP_WORDS_FILE"
 std::string stop_words_file = "./stop_words.txt";
@@ -40,4 +43,3 @@ std::string ollama_host = "127.0.0.1";
 int ollama_port = 11434;
 #define BOOK_SEARCH_OLLAMA_MODEL "BOOK_SEARCH_OLLAMA_MODEL"
 std::string ollama_model = "hf.co/s-emanuilov/query-expansion-Qwen2.5-7B-GGUF:Q8_0";
-

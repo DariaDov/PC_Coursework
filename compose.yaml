@@ -1,0 +1,15 @@
+services:
+  search:
+    build: .
+    network_mode: host
+
+
+  ollama:
+    image: ollama/ollama
+    entrypoint: ["/bin/sh", "-c", "ollama serve & sleep 5 && ollama pull hf.co/s-emanuilov/query-expansion-Qwen2.5-7B-GGUF:Q8_0 && wait"]
+    network_mode: host
+    volumes:
+      - ollama:/root/.ollama
+    
+volumes:
+  ollama:

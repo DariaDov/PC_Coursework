@@ -91,3 +91,41 @@ int ollama_worker(OllamaTask& task) {
 
     return 0;
 }
+
+bool ollama_health() {
+    int sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (sock < 0) {
+        std::cerr << "Failed to create socket\n";
+        return false;
+    }
+
+    if (connect(sock, (struct sockaddr*)&ollama_addr, sizeof(ollama_addr)) < 0) {
+        std::cerr << "Connection failed. Is Ollama running on port 11434?\n";
+        close(sock);
+        return false;
+    }
+
+    std::string http_request =
+        "POST /api/version HTTP/1.1\r\n"
+        "Host: " + ollama_host + ":" + std::to_string(ollama_port) + "\r\n"
+        "Content-Type: application/json\r\n"
+        "Content-Length: 0\r\n"
+        "Connection: close\r\n\r\n";
+
+    if (send(sock, http_request.c_str(), http_request.length(), 0) < 0) {
+        std::cerr << "Failed to send request\n";
+        close(sock);
+        return false;
+    }
+
+    std::string response;
+    char buffer[4096];
+    ssize_t bytes_received;
+    if ((bytes_received = recv(sock, buffer, sizeof(buffer) - 1, 0)) > 0) {
+        close(sock);
+        return true;
+    }
+
+    close(sock);
+    return false;
+}

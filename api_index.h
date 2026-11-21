@@ -117,9 +117,10 @@ int index_task_producer(const std::string& file_data, IndexThreadPool& thread_po
 }
 
 void index_request(int socket, const KeyValueMap& header_map, std::string& body) {
+    std::unique_lock lock(index_mtx);
+
     if (!header_map.contains(CONTENT_LENGH) || !header_map.contains(CONTENT_TYPE)) {
         send_http_response(socket, 400, "Bad Request", "", "Missing Content-Length or Content-Type.\n");
-        close(socket);
         return;
     }
 
@@ -134,14 +135,12 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
 
     if (body.size() < content_length) {
         send_http_response(socket, 400, "Bad Request", "Incomplete request body.\n");
-        close(socket);
         return;
     }
 
     size_t b_pos = header_map.at(CONTENT_TYPE).find(MULTYPART_BOUNDARY_PREFIX);
     if (b_pos == std::string::npos) {
         send_http_response(socket, 400, "Bad Request", "Missing multipart boundary.\n");
-        close(socket);
         return;
     }
 
@@ -171,14 +170,12 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
         std::string filename = extract_param(b_header_map[CONTENT_DISPOSITION], "filename", error);
         if (error < 0) {
             send_http_response(socket, 400, "Bad Request", "Incorrect value for filename parameter.\n");
-            close(socket);
             return;
         }
 
         std::string name = extract_param(b_header_map[CONTENT_DISPOSITION], "name", error);
         if (error < 0) {
             send_http_response(socket, 400, "Bad Request", "Incorrect value for name parameter.\n");
-            close(socket);
             return;
         }
 
@@ -193,7 +190,6 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
 
     if (file_data.size() == 0 || param_value.size() == 0) {
         send_http_response(socket, 400, "Bad Request", "Missing file or param section.\n");
-        close(socket);
         return;
     }
 
@@ -214,8 +210,7 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
     auto end = std::chrono::steady_clock::now();
     auto dur = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
 
-    send_http_response(socket, 200, "OK", "");
-    close(socket);
+    send_http_response_extra(socket, 200, "OK", "Access-Control-Allow-Origin: *", "");
 
     text_index.print_stats(); //
     tag_index.print_stats();

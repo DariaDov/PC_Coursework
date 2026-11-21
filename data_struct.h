@@ -4,7 +4,7 @@
 #include <set>
 
 #define HASHMAP_SIZE_FACTOR 16 // 2^16=65536
-#define THREADSAFEVECTOR_CAPACITY 10
+#define THREADSAFEVECTOR_CAPACITY 1
 
 template<typename T>
 class ThreadSafeVector {

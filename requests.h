@@ -2,7 +2,7 @@
 // POST /api/search (mode=keyword)
 // GET /api/stats
 // GET /api/health (повертає сатус 200)
-
+   
 #pragma once
 #include <iostream>
 #include <sstream>
@@ -16,6 +16,8 @@
 #include "api_index.h"
 #include "api_stats.h"
 #include "api_search.h"
+#include "api_health.h"
+// #include "api_ws.h"
 
 
 void handle_request(int socket) {
@@ -37,12 +39,6 @@ void handle_request(int socket) {
 
     std::cout << raw_headers << std::endl;
 
-//    if (raw_headers.rfind("OPTIONS ", 0) != 0) {
-//	send_http_response_extra(socket, 200, "OK", "Access-Control-Allow-Origin: *", "");
-//	close(socket);
-//	return;
-//    }
-
     if (raw_headers.rfind("POST ", 0) != 0 && raw_headers.rfind("GET ", 0) != 0) {
         send_http_response(socket, 405, "Method Not Allowed", "Expected POST or GET request.\\n");
         close(socket);
@@ -53,33 +49,32 @@ void handle_request(int socket) {
     header_parser(raw_headers, header_map);
    
     if (raw_headers.find("/ ", 0) != std::string::npos) {
-	std::ifstream f("./index.html");
-	std::stringstream index;
-	index << f.rdbuf();
-	f.close();
-	send_http_response(socket, 200, "OK", index.str(), TEXT_HTML);
-        return;
+        std::ifstream f("./index.html");
+        std::stringstream index;
+        index << f.rdbuf();
+        f.close();
+        send_http_response(socket, 200, "OK", index.str(), TEXT_HTML);
     }
-    if (raw_headers.find("/api/index ", 0) != std::string::npos) {
+    else if (raw_headers.find("/api/index ", 0) != std::string::npos) {
         index_request(socket, header_map, body);
-        return;
     }
     else if (raw_headers.find("/api/search ", 0) != std::string::npos) {
         search_request(socket, header_map, body);
-        return;
     }
     else if (raw_headers.find("/api/stats ", 0) != std::string::npos) {
         stats_request(socket, header_map, body);
-        return;
     }
     else if (raw_headers.find("/api/health ", 0) != std::string::npos) {
-        send_http_response(socket, 200, "OK", "Server is healthy.\n");
-        close(socket);
-        return;
+        health_request(socket, header_map, body);
+    }
+    else if (raw_headers.find("/ws/search ", 0) != std::string::npos) {
+        std::cout << "ws body>\n";
+        std::cout << body << std::endl;
+        // handleClient(socket);
+        send_http_response(socket, 200, "OK", "WS.\n");
     }
     else {
         send_http_response(socket, 404, "Not Found", "Endpoint not found.\n");
-        close(socket);
-        return;
     }
+    close(socket);
 }

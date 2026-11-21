@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Search a book</title>
+    <style>
+        body {
+            font-family: Georgia, Serif;
+            background: #f5edd9;
+            color: #595528;
+            max-width: 900px;
+            margin: auto;
+            /* padding: 0 100px; */
+        }
+
+        h1 { font-size: 25px; padding-top: 30px; }
+
+        form {
+            background: #fff;
+            padding: 20px;
+            border-radius: 10px;
+        }
+
+        label { 
+            display: inline-block; 
+            min-width: 80px;
+        }
+
+        input[type="text"], input[type="number"], select {
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+        }
+
+        input[type="text"] { width: 400px; }
+
+        select {
+            padding: 8px 16px;
+            margin-top: 20px;
+            border-radius: 6px;
+            background: #ba7d7d;
+            color: #fff;
+            border: none;
+        }
+
+        button, input[type="file"]::file-selector-button {
+            padding: 8px 16px;
+            background: #ba7d7d;
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+        }
+
+        button:hover, input[type="file"]::file-selector-button:hover { background: #988a58; }
+
+        /* table { 
+            width: 100%; 
+            border-collapse: collapse; 
+            background: #fff; 
+            border-radius: 10px; 
+        } */
+
+        pre {
+            padding: 10px;
+            border-radius: 6px;
+            white-space: pre-wrap;
+        }
+
+        ul { list-style: none; padding: 0; }
+    </style>
+</head>
+<body>
+
+    <h1>Build index</h1>
+    <form id="index-form">
+        <div>
+            <label for="file">File:</label>
+            <input id="file" name="file" type="file" required>
+        </div>
+        <br>
+        <div>
+            <label for="threads">Threads:</label>
+            <input id="threads" name="threads" type="number" value="1" min="1" required>
+        </div>
+        <br>    
+        <button type="submit">Upload</button>
+    </form>
+    <pre id="output"></pre>
+
+
+    <h1>WebSocket Search</h1>
+    <form id="wsForm">
+        <label for="wsQueryInput">Query:</label>
+        <input type="text" id="wsQueryInput" value="" required>
+        <button type="submit">Search</button>
+    </form>
+    <p><strong>Status:</strong> <span id="statusText">Idle</span></p>
+    <div id="expansionSection" hidden>
+        <h2>Query Expansion</h2>
+        <p><strong>Original:</strong> <span id="originalQuery"></span></p>
+        <p><strong>Expanded Terms:</strong> <span id="expandedTerms"></span></p>
+    </div>
+    <div id="resultsSection" hidden>
+        <h2>Keyword Search Results (<span id="searchTime">0</span> ms)</h2>
+        <ul id="wsResultsList"></ul>
+    </div>
+
+    <h1>Search</h1>
+    <form id="searchForm">
+        <div>
+            <label for="queryInput">Query:</label>
+            <input type="text" id="queryInput" name="query" value="" required>
+            <button type="submit">Search</button>
+        </div>
+        <div>
+            <label for="modeSelect">Mode:</label>
+            <select id="modeSelect" name="mode">
+                <option value="keyword" selected>Keyword</option>
+            </select>
+        </div>
+    </form>
+
+
+    <h1>Results</h1>
+    <p id="statusMessage">No search performed yet.</p>
+    <ul id="resultsList"></ul>
+
+    <script>
+        document.getElementById('index-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const output = document.getElementById('output');
+            const file = document.getElementById('file').files[0];
+            const threads = document.getElementById('threads').value;
+
+            const formData = new FormData();
+            formData.append('file', file);
+            formData.append('threads', threads);
+
+            output.textContent = 'Sending...';
+
+            try {
+                const response = await fetch('/api/index', {
+                method: 'POST',
+                body: formData
+                });
+                const text = await response.text();
+                output.textContent = `Successfully indexed`;
+            } catch (err) {
+                output.textContent = `Error: ${err.message}`;
+            }
+        });
+
+        document.getElementById('searchForm').addEventListener('submit', async function(event) {
+            event.preventDefault();
+
+            const queryValue = document.getElementById('queryInput').value;
+            const modeValue = document.getElementById('modeSelect').value;
+            const statusElement = document.getElementById('statusMessage');
+            const listElement = document.getElementById('resultsList');
+
+            statusElement.textContent = 'Loading...';
+            listElement.innerHTML = '';
+
+            try {
+                const response = await fetch('/api/search', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        query: queryValue,
+                        mode: modeValue
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const data = await response.json();
+                const results = data.results || [];
+
+                if (results.length === 0) {
+                    statusElement.textContent = 'No results found.';
+                    return;
+                }
+
+                statusElement.textContent = `Returned ${results.length} result(s):`;
+
+                const table = document.createElement('table');
+                results.forEach(item => {
+		    const tr = document.createElement('tr');
+		    table.appendChild(tr);
+
+		    const td1 = document.createElement('td');
+		    td1.style.verticalAlign = "top";
+		    td1.style.width = "30%";
+		    tr.appendChild(td1);
+
+                    const header1 = document.createElement('strong');
+                    header1.textContent = `Document ID: ${item.doc_id} (Score: ${item.score})`;
+                    const header2 = document.createElement('strong');
+                    header2.textContent = `${item.year}`;
+                    const header3 = document.createElement('strong');
+                    header3.textContent = `${item.title}`;
+
+                    const snippet = document.createElement('pre');
+                    snippet.textContent = item.snippet;
+
+                    td1.appendChild(header1);
+		    const br1 = document.createElement('br');
+                    td1.appendChild(br1);                    
+		    td1.appendChild(header2);
+		    const br2 = document.createElement('br');
+                    td1.appendChild(br2);
+                    td1.appendChild(header3);
+
+		    const td2 = document.createElement('td');
+		    tr.appendChild(td2);
+                    td2.appendChild(snippet);
+                });
+                listElement.appendChild(table);
+
+            } catch (error) {
+                statusElement.textContent = `Error: ${error.message}`;
+            }
+        });
+
+        let socket = null;
+
+        document.getElementById('wsForm').addEventListener('submit', function(event) {
+            event.preventDefault();
+
+            const queryValue = document.getElementById('wsQueryInput').value;
+            const statusText = document.getElementById('statusText');
+            const expansionSection = document.getElementById('expansionSection');
+            const resultsSection = document.getElementById('resultsSection');
+            const resultsList = document.getElementById('wsResultsList');
+
+            expansionSection.hidden = true;
+            resultsSection.hidden = true;
+            resultsList.innerHTML = '';
+            statusText.textContent = 'Connecting...';
+
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.close();
+            }
+
+            const wsUrl = `ws://${window.location.host}/ws/search`;
+
+            socket = new WebSocket(wsUrl);
+
+            socket.onopen = function() {
+                statusText.textContent = 'Searching...';
+                socket.send(JSON.stringify({ query: queryValue }));
+            };
+
+            socket.onmessage = function(event) {
+                const msg = JSON.parse(event.data);
+
+                if (msg.stage === 'query_expansion') {
+                    expansionSection.hidden = false;
+                    document.getElementById('originalQuery').textContent = msg.data.original;
+                    document.getElementById('expandedTerms').textContent = (msg.data.expanded_terms || []).join(', ');
+                } 
+                else if (msg.stage === 'keyword_search') {
+                    resultsSection.hidden = false;
+                    document.getElementById('searchTime').textContent = msg.data.time_ms ?? 0;
+
+                    const results = msg.data.results || [];
+                    if (results.length === 0) {
+                        const li = document.createElement('li');
+                        li.textContent = 'No results found.';
+                        resultsList.appendChild(li);
+                        return;
+                    }
+
+                    results.forEach(item => {
+                        const li = document.createElement('li');
+
+                        const header = document.createElement('strong');
+                        header.textContent = `Document ID: ${item.doc_id} (Score: ${item.score})`;
+
+                        const snippet = document.createElement('pre');
+                        snippet.textContent = item.snippet;
+
+                        const divider = document.createElement('hr');
+
+                        li.appendChild(header);
+                        li.appendChild(snippet);
+                        li.appendChild(divider);
+                        resultsList.appendChild(li);
+                    });
+                } 
+                else if (msg.stage === 'done') {
+                    statusText.textContent = 'Done';
+                    socket.close();
+                }
+            };
+
+            socket.onerror = function() {
+                statusText.textContent = 'WebSocket error occurred.';
+            };
+
+            socket.onclose = function(event) {
+                if (statusText.textContent !== 'Done' && !event.wasClean) {
+                    statusText.textContent = 'Connection closed unexpectedly.';
+                }
+            };
+        });
+    </script>
+</body>
+</html>
