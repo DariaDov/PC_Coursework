@@ -75,7 +75,12 @@ public:
         std::unique_lock lock(mtx);
         _size = 0;
     }
-        
+
+    void get(std::size_t idx, T& dest) {
+        std::shared_lock lock(mtx);
+        dest = _data[idx];
+    }
+
     T& operator[](std::size_t idx) {
         std::shared_lock lock(mtx);
         return _data[idx];
@@ -184,6 +189,7 @@ public:
     }
 
     void push_back(const std::set<K>& keys, auto val) {
+        if (keys.empty()) return;
         std::unique_lock lock(mtx);
         for (auto key: keys) {
             auto idx = index(key);

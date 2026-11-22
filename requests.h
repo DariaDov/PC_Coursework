@@ -17,7 +17,7 @@
 #include "api_stats.h"
 #include "api_search.h"
 #include "api_health.h"
-// #include "api_ws.h"
+#include "api_ws.h"
 
 
 void handle_request(int socket) {
@@ -49,7 +49,7 @@ void handle_request(int socket) {
     header_parser(raw_headers, header_map);
    
     if (raw_headers.find("/ ", 0) != std::string::npos) {
-        std::ifstream f("./index.html");
+        std::ifstream f("../index.html");
         std::stringstream index;
         index << f.rdbuf();
         f.close();
@@ -68,10 +68,7 @@ void handle_request(int socket) {
         health_request(socket, header_map, body);
     }
     else if (raw_headers.find("/ws/search ", 0) != std::string::npos) {
-        std::cout << "ws body>\n";
-        std::cout << body << std::endl;
-        // handleClient(socket);
-        send_http_response(socket, 200, "OK", "WS.\n");
+        ws_search_request(socket, header_map, body);
     }
     else {
         send_http_response(socket, 404, "Not Found", "Endpoint not found.\n");

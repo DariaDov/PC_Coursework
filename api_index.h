@@ -3,21 +3,21 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <fstream>
+#include "simdjson.h"
 #include "string_utils.h"
 #include "network.h"
 #include "data.h"
 #include "thread_pool.h"
-#include "json_parser.h"
+
+using namespace simdjson;
 
 struct IndexTask {
-    size_t start_pos;
-    size_t end_pos;
-    const std::string* dataset;
+    size_t idx;
     std::function<void(IndexTask)> callback = nullptr;
 
     IndexTask() {}
-    IndexTask(const IndexTask& src): start_pos(src.start_pos), end_pos(src.end_pos), dataset(src.dataset) {}
-    IndexTask(size_t start_pos, size_t end_pos, const std::string* dataset): start_pos(start_pos), end_pos(end_pos), dataset(dataset) {}
+    IndexTask(const IndexTask& src): idx(src.idx) {}
+    IndexTask(size_t idx): idx(idx) {}
 };
 
 void load_stop_words() {
@@ -29,37 +29,13 @@ void load_stop_words() {
     f.close();     
 }
 
-int dataset_parsing(const IndexTask& task) {
-    size_t from = task.start_pos;
-    Data data_item;
-    while(true) {
-        auto nl_pos = task.dataset->find('\n', from);
-        if (nl_pos > task.end_pos) break;
-
-        std::string key;
-        std::string value;
-        if (parse_json_row(task.dataset, from, nl_pos, key, value) == -1) {
-           break;
-        }
-
-        from = nl_pos + 1;
-        if (key == "title") data_item.title = std::move(value);
-        else if (key == "author") data_item.author = std::move(value);
-        else if (key == "year") data_item.year = std::move(value);
-        else if (key == "page_count") data_item.page_count = std::move(value);
-        else if (key == "full_text") data_item.text = std::move(value);
-    }
-    
-    return books.push_back(std::move(data_item)) - 1;
-}
-
 void string_indexer(const std::size_t doc_id, const std::string& str, const StopWords& stop_words, IndexMap& index) {
     StringSet word_list;
     std::string word;
     std::string::size_type word_pos = 0;
     while(true) {
         word = word_extractor(str, word_pos);
-        if (word_pos >= str.size()) break;
+        if (word.empty()) break;
         if (word.length() < 3) continue;
 
         // to lower case
@@ -74,46 +50,41 @@ void string_indexer(const std::size_t doc_id, const std::string& str, const Stop
 }
 
 void dataset_indexer(const size_t pos) {
-    Data book = books[pos];
+    Data book;
+    books.get(pos, book);
     std::string tag = book.author + " " + book.year + " " + book.title;
     string_indexer(pos, tag, stop_words, tag_index);
     string_indexer(pos, book.text, stop_words, text_index);
 }
 
 int index_thread_worker(IndexTask& task) {
-    size_t pos = dataset_parsing(task);
-    dataset_indexer(pos);
+    dataset_indexer(task.idx);
     return 0;
 }
 
 using IndexThreadPool = ThreadPool<IndexTask>;
 
-int index_task_producer(const std::string& file_data, IndexThreadPool& thread_pool, DataArray& data) {
-    size_t start_pos = 0;
-    int cnt = 0;
+int index_task_producer(const std::string& file_data, IndexThreadPool& thread_pool) {
+    ondemand::parser parser;
+    padded_string json(file_data);
+    ondemand::document dataset = parser.iterate(json);
+    auto d = dataset["array"];
 
-    while (true) {
-        start_pos = file_data.find('{', start_pos);
-        if (start_pos == std::string::npos) {
-            return cnt;
-        }
+    for (auto data : d) {
+        Data book;
 
-        start_pos += 2;
-
-        size_t end_pos = file_data.find("},\n", start_pos);
-        if (end_pos == std::string::npos) {
-            end_pos = file_data.find("}\n", start_pos);
-            if (end_pos == std::string::npos) {
-                return cnt;
-            }
-        }
-        end_pos--;
-
-        IndexTask task{start_pos, end_pos, &file_data};
+        book.title = std::string(data["title"].get_string().value());
+        book.author = std::string(data["author"].get_string().value());
+        book.year = std::to_string(data["year"].get_int64().value());
+        book.page_count =std::to_string(data["page_count"].get_int64().value());
+        book.text = std::string(data["full_text"].get_string().value());
+        
+        auto pos = books.push_back(book);
+        IndexTask task{pos - 1};
         thread_pool.enqueue(task);
-        cnt++;
-        start_pos = end_pos + 1;
     }
+
+    return books.size();
 }
 
 void index_request(int socket, const KeyValueMap& header_map, std::string& body) {
@@ -193,7 +164,6 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
         return;
     }
 
-    //
     IndexThreadPool t_pool;
 
     int threads = std::stoull(param_value);
@@ -201,7 +171,10 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
 
     auto start = std::chrono::steady_clock::now();
     books.clear();
-    int tasks_cnt = index_task_producer(file_data, t_pool, books);
+    text_index.clear();
+    tag_index.clear();
+
+    int tasks_cnt = index_task_producer(file_data, t_pool);
 
     while (t_pool.tasks_complited < tasks_cnt) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));

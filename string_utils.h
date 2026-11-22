@@ -3,6 +3,7 @@
 #include <string>
 #include <algorithm>
 #include <cctype>
+#include "data.h"
 
 void remove_whitespace(std::string& str) {
     str.erase(std::remove_if(str.begin(), str.end(), ::isspace), str.end());
@@ -31,4 +32,15 @@ std::string word_extractor(const std::string& str, std::string::size_type& pos) 
 	    pos++;
     }
     return word;
+}
+
+StringSet words_extractor(const std::string& str) {
+    StringSet words;
+    std::size_t pos = 0;
+    while (true) {
+        std::string word = word_extractor(str, pos);
+        if (word.empty()) break;
+        words.insert(word);
+    }
+    return words;
 }

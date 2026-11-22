@@ -2,9 +2,11 @@
 #include <vector>
 #include <algorithm>
 #include <format>
-#include "json_parser.h"
+#include "simdjson.h"
 #include "data.h"
 #include "ollama_service.h"
+
+using namespace simdjson;
 
 #define MAX_SEARCH_RESULT 10
 #define TAG_SCORE_MUL 2
@@ -13,6 +15,7 @@ using ScoreMap = std::map<int, int>;
 
 ScoreMap get_score(const StringSet& words, const IndexMap& index) {
     std::map<int, int> scores;
+    if (words.empty()) return scores;
 
     // find score base
     // the more the word is met in the documents the less score it will get (score = score_base - word_found)
@@ -46,14 +49,7 @@ ScoreMap score_merge(const ScoreMap& tag_score, const ScoreMap& text_score) {
 }
 
 std::vector<std::pair<int, int>> search(const std::string& query) {
-    StringSet words;
-    size_t pos = 0;
-
-    while (true) {
-        std::string word = word_extractor(query, pos);
-        if (word.empty()) break;
-        words.insert(word);
-    }
+    StringSet words = words_extractor(query);
 
     auto tag_score = get_score(words, tag_index);
     auto text_score = get_score(words, text_index);
@@ -65,7 +61,7 @@ std::vector<std::pair<int, int>> search(const std::string& query) {
     std::sort(scores.begin(), scores.end(), [](const auto& a, const auto& b) {
         return a.second > b.second;
     });
-    if (scores.size() > 0) {
+    if (!scores.empty()) {
         int max_score = scores[0].second;
         for (auto& s: scores) s.second = s.second * 100 / max_score;
     }
@@ -73,7 +69,81 @@ std::vector<std::pair<int, int>> search(const std::string& query) {
     return scores;
 }
 
-void search_request(int socket, const KeyValueMap& header_map, std::string& body) {
+std::string get_search_result(const std::string& query, std::function<void(std::string&)> callback) {
+    auto start = std::chrono::steady_clock::now();
+    
+    std::mutex mtx;
+    std::condition_variable cv;
+
+    OllamaTask ollama_task;
+    ollama_task.query = query;
+    std::string expansion;
+
+    ollama_task.callback = [&](OllamaTask& task) {
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            expansion = task.response;
+        }
+        cv.notify_one();
+    };
+
+    ollama_service.enqueue(ollama_task);
+
+    std::unique_lock<std::mutex> lock(mtx);
+    cv.wait(lock);
+
+    if (callback) callback(expansion);
+
+    auto scores = search(query + " " + expansion);
+
+    auto end = std::chrono::steady_clock::now();
+    auto dur = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+
+    builder::string_builder sb;
+    sb.start_object();
+    sb.escape_and_append_with_quotes("results");
+    sb.append_colon();
+    sb.start_array();
+
+    for (int i = 0; i < std::min((size_t)MAX_SEARCH_RESULT, scores.size()); i++) {
+        if (i > 0) sb.append_comma();
+
+        sb.start_object();
+        sb.append_key_value<"doc_id">(scores[i].first);
+        sb.append_comma();
+        sb.append_key_value<"score">(scores[i].second / 100.0);
+        sb.append_comma();
+        sb.append_key_value<"year">(books[scores[i].first].year);
+        sb.append_comma();
+        sb.append_key_value<"title">(books[scores[i].first].title);
+        sb.append_comma();
+        sb.append_key_value<"snippet">("..." + books[scores[i].first].text.substr(500) + "...");
+        sb.end_object();
+    }
+
+    sb.end_array();
+    sb.append_comma();
+    sb.append_key_value<"time_ms">(dur);
+    sb.end_object();
+
+    std::string json(sb.c_str()); 
+    if (callback) callback(json);
+    return json;
+}
+
+KeyValueMap parse_search_params(const std::string& body) {
+    KeyValueMap params;
+
+    dom::parser parser;
+    padded_string json(body);
+    dom::element json_dom = parser.parse(json);
+    params["query"] = json_dom["query"];
+    params["mode"] = json_dom["mode"];
+
+    return params;
+}
+
+void search_request(int socket, const KeyValueMap& header_map, std::string& body, std::function<void(std::string&)> callback = nullptr) {
     std::shared_lock index_lock(index_mtx, std::try_to_lock);
 
     if (!index_lock.owns_lock()) {
@@ -100,74 +170,9 @@ void search_request(int socket, const KeyValueMap& header_map, std::string& body
         return;
     }
 
-    std::cout << body << std::endl;
+    KeyValueMap params = parse_search_params(body);
 
-    KeyValueMap params;
-    std::string key, value;
-    size_t comma_pos = body.find(','); 
-    size_t open_bracket_pos = body.find('{');
-    size_t close_bracket_pos = body.find('}');
+    std::cout << params["query"] << " | " << params["mode"] << std::endl;
 
-    parse_json_row(&body, open_bracket_pos + 1, comma_pos - 1, key, value);
-    params[key] = value;
-    parse_json_row(&body, comma_pos + 1, close_bracket_pos - 1, key, value);
-    params[key] = value;
-
-    std::cout << params["query"] << " " << params["mode"] << std::endl;
-
-    auto start = std::chrono::steady_clock::now();
-    
-    std::mutex mtx;
-    std::condition_variable cv;
-
-    OllamaTask ollama_task;
-    ollama_task.query = params["query"];
-    std::string expansion;
-
-    ollama_task.callback = [&](OllamaTask& task) {
-        {
-            std::lock_guard<std::mutex> lock(mtx);
-            expansion = task.response;
-        }
-        cv.notify_one();
-    };
-
-    ollama_service.enqueue(ollama_task);
-
-    std::unique_lock<std::mutex> lock(mtx);
-    cv.wait(lock);
-
-    auto scores = search(params["query"] + " " + expansion);
-
-    auto end = std::chrono::steady_clock::now();
-    auto dur = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
-
-
-    std::string json_output = "{ \"results\": [\n";
-
-    for (int i = 0; i < std::min((size_t)MAX_SEARCH_RESULT, scores.size()); i++) {
-        json_output.append(std::format(
-R"({{
-"doc_id": "{}",
-"score": {}.{},
-"year": {},
-"title": "{}",
-"snippet": "{}"
-}},
-)",
-            scores[i].first,
-	    scores[i].second == 100 ? '1' : '0',
-            scores[i].second == 100 ? 0 : scores[i].second,
-	    to_json_string(books[scores[i].first].year),
-	    to_json_string(books[scores[i].first].title),
-            to_json_string("..." + books[scores[i].first].text.substr(500) + "...")
-        ));
-    }
-    if (json_output[json_output.size()-2] == ',') {
-	json_output.pop_back();
-	json_output.pop_back();
-    }
-    json_output.append(std::format("],\n\"time_ms\": {}\n}}\n", dur));
-
-    send_http_response_extra(socket, 200, "OK", "Access-Control-Allow-Origin: *", json_output, APPLICATION_JSON);
+    send_http_response_extra(socket, 200, "OK", "Access-Control-Allow-Origin: *", get_search_result(params["query"], callback), APPLICATION_JSON);
 }

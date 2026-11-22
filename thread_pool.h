@@ -24,6 +24,8 @@ public:
     void initialize(int pool_size, int (*worker)(T&)) {
         std::unique_lock lock(mtx);
 
+        if (pool_size < 1) pool_size = 1;
+
         this->worker = worker;
 
         if (initialized || terminated) return;

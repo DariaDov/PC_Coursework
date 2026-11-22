@@ -4,7 +4,9 @@
 #include <format>
 #include <unistd.h>
 #include <thread>
-#include "json_parser.h"
+#include "simdjson.h"
+
+using namespace simdjson;
 
 int main(int arg_cnt, char** args){
     if (arg_cnt != 3) {
@@ -18,8 +20,6 @@ int main(int arg_cnt, char** args){
     std::string server_port = arg1.substr(colon_pos + 1);
 
     std::string query = std::string(args[2]);
-
-    std::cout << server_host << " " << server_port << " " << query << std::endl;
 
     sockaddr_in server_addr = {
         .sin_family = AF_INET,
@@ -69,22 +69,17 @@ int main(int arg_cnt, char** args){
         std::string headers = response.substr(0, body_pos);
         std::string body = response.substr(body_pos + 4);
 
-        int doc_pos = 0;
+        ondemand::parser parser;
+        padded_string json(body);
+        ondemand::document dataset = parser.iterate(json);
+        auto d = dataset["results"];
 
-        while ((doc_pos = body.find("\"doc_id\":", doc_pos)) != std::string::npos) {
-            int score_pos = body.find("\"score\":", doc_pos);
-            int year_pos = body.find("\"year\":", score_pos);
-            int title_pos = body.find("\"title\":", year_pos);
-            int snippet_pos = body.find("\"snippet\":", title_pos);
-
-            std::string key, doc_id, score, year, title, snippet; 
-            parse_json_row(&body, doc_pos, score_pos - 2, key, doc_id);
-            parse_json_row(&body, score_pos, year_pos - 2, key, score);
-            parse_json_row(&body, year_pos, title_pos - 2, key, year);
-            parse_json_row(&body, title_pos, snippet_pos - 2, key, title);
-            parse_json_row(&body, snippet_pos, body.find("\"\n}", snippet_pos), key, snippet);
-
-            doc_pos = snippet_pos;
+        for (auto data : d) {
+            std::string doc_id = std::to_string(data["doc_id"].get_int64().value());
+            std::string score = std::to_string(data["score"].get_float().value());
+            std::string year = std::string(data["year"].get_string().value());
+            std::string title = std::string(data["title"].get_string().value());
+            std::string snippet = std::string(data["snippet"].get_string().value());
 
             std::cout << std::string(50, '-') << std::endl;
             std::cout << "Document id: " << doc_id << std::endl;
