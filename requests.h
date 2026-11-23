@@ -49,7 +49,7 @@ void handle_request(int socket) {
     header_parser(raw_headers, header_map);
    
     if (raw_headers.find("GET / ", 0) != std::string::npos) {
-        std::ifstream f("../index.html");
+        std::ifstream f("./index.html");
         std::stringstream index;
         index << f.rdbuf();
         f.close();
