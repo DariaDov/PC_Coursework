@@ -11,24 +11,33 @@ HTTP/WebSocket сервер на C++20 для індексації та пошу
 1. Завантажте файли "simdjson.h" та "simdjson.cpp" з "https://github.com/simdjson/simdjson/blob/master/singleheader/simdjson.h" та "https://github.com/simdjson/simdjson/blob/master/singleheader/simdjson.cpp" та покладіть їх у папку проекту.
 
 2. Далі виконайте команди:
+```
 $: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 $: cmake --build build -j
+```
 
 Результат: `build/Coursework` та `build/Client`.
 
 ## Запуск без Docker
 1. Запустіть Ollama і завантажте модель:
+```
 $: ollama serve 
 $: ollama pull hf.co/s-emanuilov/query-expansion-Qwen2.5-7B-GGUF:Q8_0
+```
 
 2. Запустіть сервер з папки проекту:
+```
 $: cp ./build/Coursework .
 $: ./Coursework
+```
 
 3. Відкрийте <http://127.0.0.1:5000/>.
 
 ## Запуск через Docker Compose
-1. $: docker compose up
+1. 
+```
+$: docker compose up
+```
 
 Compose піднімає два сервіси в режимі `network_mode: host`:
 - `search` — збирається з `Dockerfile` (копіює `build/Coursework`, `stop_words.txt`, `index.html` у `/app`);
