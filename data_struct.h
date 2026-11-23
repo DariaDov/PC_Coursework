@@ -2,6 +2,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <set>
+#include <vector>
 
 #define HASHMAP_SIZE_FACTOR 16 // 2^16=65536
 #define THREADSAFEVECTOR_CAPACITY 1
@@ -124,6 +125,7 @@ private:
     int factor;
     int last_element_index;
     KeyValueSet* data;
+    mutable std::vector<std::mutex> key_mutex;
     mutable std::shared_mutex mtx;
 
     std::size_t index(const K& key) const {
@@ -141,6 +143,7 @@ public:
         this->factor = factor;
         last_element_index = (1 << factor) - 1;
         data = new KeyValueSet[last_element_index + 1];
+        key_mutex = std::move(std::vector<std::mutex>(last_element_index + 1));
     }
 
     ~HashMap() {
@@ -150,6 +153,7 @@ public:
     bool contains(const K& key) const {
         std::shared_lock lock(mtx);
         auto idx = index(key);
+        std::lock_guard key_lock(key_mutex[idx]);
         if (no_key(idx)) return false;
         auto& keys_values = data[idx];
 
@@ -160,28 +164,28 @@ public:
     }
 
     void clear() {
-        std::unique_lock lock(mtx);
+        std::lock_guard lock(mtx);
         for (std::size_t i = 0; i <= last_element_index; i++) {
             data[i].clear();
         }
     }
 
     void print_stats(bool full = false) {
-        std::shared_lock lock(mtx);
+        std::lock_guard lock(mtx);
         int keys = 0;
         int cells = 0;
         for (int i = 0; i <= last_element_index; i++) {
-	    if (full) {
+            if (full) {
                 std::cout << i << ":" << data[i].size();
-	        for (int n = 0; n < data[i].size(); n++) {
-    	            std::cout << ": " << data[i][n].first << " (" << data[i][n].second.size() << ") ";
-        	}
+                for (int n = 0; n < data[i].size(); n++) {
+                    std::cout << ": " << data[i][n].first << " (" << data[i][n].second.size() << ") ";
+                }
                 std::cout << std::endl;
-	    }
-    	    if (data[i].size() > 0) {
+            }
+            if (data[i].size() > 0) {
                 keys += data[i].size();
                 cells++;
-    	    }
+            }
         }
 
         std::cout << "avg: " << ((float) keys) / cells << std::endl;
@@ -190,9 +194,10 @@ public:
 
     void push_back(const std::set<K>& keys, auto val) {
         if (keys.empty()) return;
-        std::unique_lock lock(mtx);
+        std::shared_lock lock(mtx);
         for (auto key: keys) {
             auto idx = index(key);
+            std::lock_guard key_lock(key_mutex[idx]);
             bool found = false;
             for (int i = 0; i < data[idx].size(); i++) {
                 if (data[idx][i].first == key) {
@@ -212,6 +217,7 @@ public:
     V at(const K& key) const {
         std::shared_lock lock(mtx);
         auto idx = index(key);
+        std::lock_guard key_lock(key_mutex[idx]);
         if (no_key(idx)) return V();
         auto& keys_values = data[idx];
 
@@ -221,11 +227,3 @@ public:
         return V();
     }
 };
-
-using StopWords = std::set<std::string>;
-using IndexMap = HashMap<std::string, ThreadSafeVector<std::size_t>>;
-
-StopWords stop_words;
-
-IndexMap tag_index(20);
-IndexMap text_index(21);

@@ -1,5 +1,7 @@
 #include <iostream>
 #include <sys/socket.h>
+#include <sys/types.h>
+#include <netdb.h>
 #include <arpa/inet.h>
 #include <format>
 #include <unistd.h>
@@ -21,10 +23,16 @@ int main(int arg_cnt, char** args){
 
     std::string query = std::string(args[2]);
 
+    addrinfo *addr;
+    getaddrinfo(server_host.c_str(), server_port.c_str(), nullptr, &addr);
+    char ip_str[INET_ADDRSTRLEN]{0};
+    inet_ntop(addr->ai_family, &((struct sockaddr_in *)addr->ai_addr)->sin_addr, ip_str, sizeof ip_str);
+    freeaddrinfo(addr);
+
     sockaddr_in server_addr = {
         .sin_family = AF_INET,
         .sin_port = htons(std::stoi(server_port)),
-        .sin_addr = {.s_addr = inet_addr(server_host.c_str())}
+        .sin_addr = {.s_addr = inet_addr(ip_str)}
     };
 
     int sock = socket(AF_INET, SOCK_STREAM, 0);
@@ -39,7 +47,16 @@ int main(int arg_cnt, char** args){
         return 1;
     }
 
-    std::string json_body = std::format(R"({{ "query": "{}", "mode": "keyword"}})", query);
+    // { "query": "{}", "mode": "keyword"}
+
+    builder::string_builder sb;
+    sb.start_object();
+    sb.append_key_value<"query">(query);
+    sb.append_comma();
+    sb.append_key_value<"mode">("keyword");
+    sb.end_object();
+
+    std::string json_body(sb.c_str());
 
     std::string http_request =
         "POST /api/search HTTP/1.1\r\n"

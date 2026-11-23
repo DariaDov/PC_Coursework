@@ -1,12 +1,10 @@
 #pragma once
-
 #include <string>
 #include <vector>
 #include <map>
 #include <set>
 #include <shared_mutex>
 #include "data_struct.h"
-#include "thread_pool.h"
 
 struct Data {
     std::string title;
@@ -27,6 +25,14 @@ using KeyValueMap = std::map<std::string, std::string>;
 using StringSet = std::set<std::string>;
 
 DataArray books;
+
+using StopWords = std::set<std::string>;
+using IndexMap = HashMap<std::string, ThreadSafeVector<std::size_t>>;
+
+StopWords stop_words;
+
+IndexMap tag_index(17);
+IndexMap text_index(21);
 
 std::shared_mutex index_mtx;
 

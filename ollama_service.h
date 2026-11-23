@@ -1,6 +1,7 @@
 #pragma once
 #include <format>
 #include <regex>
+#include "simdjson.h"
 #include "thread_pool.h"
 
 struct OllamaTask {
@@ -9,11 +10,7 @@ struct OllamaTask {
     std::function<void(OllamaTask&)> callback = nullptr;
 };
 
-sockaddr_in ollama_addr = {
-    .sin_family = AF_INET,
-    .sin_port = htons(ollama_port),
-    .sin_addr = {.s_addr = inet_addr(ollama_host.c_str())}
-};
+sockaddr_in ollama_addr;
 
 using OllamaThreadPool = ThreadPool<OllamaTask>;
 
@@ -41,19 +38,44 @@ int ollama_worker(OllamaTask& task) {
         return 1;
     }
 
-    std::string json_body = std::format(R"({{
+    /* {
         "model": "{}",
         "prompt": "Expand search query: '{}'",
         "options": {{
-            "num_ctx": 32768
+           "num_ctx": 32768
         }},
         "format": "json",
         "thinking": false,
         "think": false,
         "keep_alive": "60m",
         "stream": false
-    }})", ollama_model, task.query);
+    } */
 
+    builder::string_builder sb;
+    sb.start_object();
+    sb.append_key_value<"model">(ollama_model);
+    sb.append_comma();
+    sb.append_key_value<"prompt">("Expand search query: '" + task.query + "'");
+    sb.append_comma();
+    sb.escape_and_append_with_quotes("options");
+    sb.append_colon();
+    sb.start_object();
+    sb.append_key_value<"num_ctx">(32768);
+    sb.end_object();
+    sb.append_comma();
+    sb.append_key_value<"format">("json");
+    sb.append_comma();
+    sb.append_key_value<"thinking">(false);
+    sb.append_comma();
+    sb.append_key_value<"think">(false);
+    sb.append_comma();
+    sb.append_key_value<"keep_alive">("60m");
+    sb.append_comma();
+    sb.append_key_value<"stream">(false);
+    sb.end_object();
+
+    std::string json_body(sb.c_str());
+    
     std::string http_request =
         "POST /api/generate HTTP/1.1\r\n"
         "Host: " + ollama_host + ":" + std::to_string(ollama_port) + "\r\n"
@@ -106,7 +128,7 @@ bool ollama_health() {
     }
 
     std::string http_request =
-        "POST /api/version HTTP/1.1\r\n"
+        "GET /api/version HTTP/1.1\r\n"
         "Host: " + ollama_host + ":" + std::to_string(ollama_port) + "\r\n"
         "Content-Type: application/json\r\n"
         "Content-Length: 0\r\n"

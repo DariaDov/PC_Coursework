@@ -1,5 +1,4 @@
 #pragma once
-
 #include <string>
 #include <algorithm>
 #include <cctype>
@@ -43,4 +42,11 @@ StringSet words_extractor(const std::string& str) {
         words.insert(word);
     }
     return words;
+}
+
+std::string utf8_tail(const std::string& s, size_t max_bytes) {
+    if (s.size() <= max_bytes) return s;
+    size_t start = s.size() - max_bytes;
+    while (start < s.size() && (static_cast<unsigned char>(s[start]) & 0xC0) == 0x80) start++;
+    return s.substr(start);
 }

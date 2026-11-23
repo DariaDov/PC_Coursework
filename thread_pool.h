@@ -1,16 +1,11 @@
 #pragma once
-
 #include <vector>
 #include <thread>
 #include <functional>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-
 #include "queue.h"
-
-// std::shared_lock lock(mtx);
-// std::unique_lock lock(mtx);
 
 template<typename T>
 class ThreadPool {

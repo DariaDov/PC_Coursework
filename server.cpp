@@ -47,6 +47,18 @@ int main(int, char**){
         return 1;
     }
 
+    sockaddr_in serv_addr = {
+        .sin_family = AF_INET,
+        .sin_port = htons(listen_port),
+        .sin_addr = {.s_addr = inet_addr(listen_address.c_str())}
+    };
+
+    ollama_addr = {
+        .sin_family = AF_INET,
+        .sin_port = htons(ollama_port),
+        .sin_addr = {.s_addr = inet_addr(ollama_host.c_str())}
+    };
+    
     int opt = 1;
     setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
@@ -56,7 +68,7 @@ int main(int, char**){
         return 1;
     }
 
-    if (listen(sock, 1) == -1) {
+    if (listen(sock, SOMAXCONN) == -1) {
         std::cerr << "Помилка виклику listen" << std::endl;
         close(sock);
         return 1;
@@ -68,13 +80,12 @@ int main(int, char**){
 
     std::cout << "--Listening--" << std::endl;
 
-    std::vector<std::thread> threads;
-
     while (true) {
         int new_socket = accept(sock, NULL, NULL);
         if (new_socket != -1) {
             std::cout << "--Server is starting working with client--" << std::endl;
-            threads.push_back(std::thread(handle_request, new_socket));
+            auto thread = std::thread(handle_request, new_socket);
+            thread.detach();
         }
     }
 

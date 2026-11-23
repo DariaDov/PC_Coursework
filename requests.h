@@ -48,26 +48,26 @@ void handle_request(int socket) {
     KeyValueMap header_map;
     header_parser(raw_headers, header_map);
    
-    if (raw_headers.find("/ ", 0) != std::string::npos) {
+    if (raw_headers.find("GET / ", 0) != std::string::npos) {
         std::ifstream f("../index.html");
         std::stringstream index;
         index << f.rdbuf();
         f.close();
         send_http_response(socket, 200, "OK", index.str(), TEXT_HTML);
     }
-    else if (raw_headers.find("/api/index ", 0) != std::string::npos) {
+    else if (raw_headers.find("POST /api/index ", 0) != std::string::npos) {
         index_request(socket, header_map, body);
     }
-    else if (raw_headers.find("/api/search ", 0) != std::string::npos) {
+    else if (raw_headers.find("POST /api/search ", 0) != std::string::npos) {
         search_request(socket, header_map, body);
     }
-    else if (raw_headers.find("/api/stats ", 0) != std::string::npos) {
+    else if (raw_headers.find("GET /api/stats ", 0) != std::string::npos) {
         stats_request(socket, header_map, body);
     }
-    else if (raw_headers.find("/api/health ", 0) != std::string::npos) {
+    else if (raw_headers.find("GET /api/health ", 0) != std::string::npos) {
         health_request(socket, header_map, body);
     }
-    else if (raw_headers.find("/ws/search ", 0) != std::string::npos) {
+    else if (raw_headers.find("GET /ws/search ", 0) != std::string::npos) {
         ws_search_request(socket, header_map, body);
     }
     else {

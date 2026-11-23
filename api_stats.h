@@ -1,5 +1,4 @@
 #pragma once
-
 #include <format>
 #include <shared_mutex>
 #include "data.h"
@@ -13,7 +12,7 @@ void stats_request(int socket, const KeyValueMap& header_map, std::string& body)
     }
 
     std::string response_body = std::format(
-        "{{ \"documents\": {}, \"index_build_time_ms\": {}, \"threads_used\": {} }}", 
+        "{{ \"documents\": {}, \"index_build_time_ms\": {}, \"threads_used\": {} }}\n", 
         index_stat.documents, 
         index_stat.index_build_time_ms,
         index_stat.threads_used

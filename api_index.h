@@ -91,7 +91,7 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
     std::unique_lock lock(index_mtx);
 
     if (!header_map.contains(CONTENT_LENGH) || !header_map.contains(CONTENT_TYPE)) {
-        send_http_response(socket, 400, "Bad Request", "", "Missing Content-Length or Content-Type.\n");
+        send_http_response(socket, 400, "Bad Request", "Missing Content-Length or Content-Type.\n");
         return;
     }
 
@@ -185,7 +185,7 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
 
     send_http_response_extra(socket, 200, "OK", "Access-Control-Allow-Origin: *", "");
 
-    text_index.print_stats(); //
+    text_index.print_stats();
     tag_index.print_stats();
 
     index_stat.documents = books.size();

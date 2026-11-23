@@ -1,5 +1,4 @@
 #pragma once
-
 #include <arpa/inet.h>
 #include <algorithm>
 #include <sstream>
@@ -14,12 +13,6 @@
 #define TEXT_PLAIN "text/plain"
 #define TEXT_HTML "text/html"
 #define APPLICATION_JSON "application/json"
-
-sockaddr_in serv_addr = {
-    .sin_family = AF_INET,
-    .sin_port = htons(listen_port),
-    .sin_addr = {.s_addr = inet_addr(listen_address.c_str())}
-};
 
 void send_http_response_extra(int client, int status, const std::string& status_text, const std::string& extra_headers, const std::string& body, const std::string& content_type=TEXT_PLAIN) {
     std::string response = "HTTP/1.1 " + std::to_string(status) + " " + status_text + "\r\n"

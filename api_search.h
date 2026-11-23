@@ -48,7 +48,9 @@ ScoreMap score_merge(const ScoreMap& tag_score, const ScoreMap& text_score) {
     return score;
 }
 
-std::vector<std::pair<int, int>> search(const std::string& query) {
+std::vector<std::pair<int, int>> search(std::string query) {
+    std::transform(query.begin(), query.end(), query.begin(), [](unsigned char c){ return std::tolower(c); });
+
     StringSet words = words_extractor(query);
 
     auto tag_score = get_score(words, tag_index);
@@ -69,7 +71,7 @@ std::vector<std::pair<int, int>> search(const std::string& query) {
     return scores;
 }
 
-std::string get_search_result(const std::string& query, std::function<void(std::string&)> callback) {
+std::string get_search_result(const std::string& query, std::function<void(int, std::string&)> callback) {
     auto start = std::chrono::steady_clock::now();
     
     std::mutex mtx;
@@ -79,10 +81,13 @@ std::string get_search_result(const std::string& query, std::function<void(std::
     ollama_task.query = query;
     std::string expansion;
 
+    bool done = false;
+
     ollama_task.callback = [&](OllamaTask& task) {
         {
             std::lock_guard<std::mutex> lock(mtx);
             expansion = task.response;
+            done = true;
         }
         cv.notify_one();
     };
@@ -90,9 +95,9 @@ std::string get_search_result(const std::string& query, std::function<void(std::
     ollama_service.enqueue(ollama_task);
 
     std::unique_lock<std::mutex> lock(mtx);
-    cv.wait(lock);
+    cv.wait(lock, [&]{ return done; });
 
-    if (callback) callback(expansion);
+    if (callback) callback(1, expansion);
 
     auto scores = search(query + " " + expansion);
 
@@ -117,7 +122,8 @@ std::string get_search_result(const std::string& query, std::function<void(std::
         sb.append_comma();
         sb.append_key_value<"title">(books[scores[i].first].title);
         sb.append_comma();
-        sb.append_key_value<"snippet">("..." + books[scores[i].first].text.substr(500) + "...");
+        const auto& text = books[scores[i].first].text;
+        sb.append_key_value<"snippet">("..." + utf8_tail(text, 1500) + "...");
         sb.end_object();
     }
 
@@ -127,7 +133,7 @@ std::string get_search_result(const std::string& query, std::function<void(std::
     sb.end_object();
 
     std::string json(sb.c_str()); 
-    if (callback) callback(json);
+    if (callback) callback(2, json);
     return json;
 }
 
@@ -143,7 +149,7 @@ KeyValueMap parse_search_params(const std::string& body) {
     return params;
 }
 
-void search_request(int socket, const KeyValueMap& header_map, std::string& body, std::function<void(std::string&)> callback = nullptr) {
+void search_request(int socket, const KeyValueMap& header_map, std::string& body, std::function<void(int, std::string&)> callback = nullptr) {
     std::shared_lock index_lock(index_mtx, std::try_to_lock);
 
     if (!index_lock.owns_lock()) {

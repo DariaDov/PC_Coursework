@@ -1,40 +1,29 @@
+#pragma once
 #include <string>
 #include <vector>
-#include <cstring>
 #include <cstdint>
 #include <sstream>
-#include <unistd.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
 #include <iostream>
 #include <ranges>
-
-// OpenSSL headers for SHA-1 and Base64
 #include <openssl/sha.h>
 #include <openssl/evp.h>
-
+#include <queue>
 #include "data.h"
 
-// 1. Handshake Key Computation (Using OpenSSL)
 std::string computeAcceptKey(const std::string& clientKey) {
     const std::string magicGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     std::string combined = clientKey + magicGUID;
 
-    // 1. Compute SHA-1 hash
     unsigned char hash[SHA_DIGEST_LENGTH];
     SHA1(reinterpret_cast<const unsigned char*>(combined.c_str()), combined.size(), hash);
 
-    // 2. Base64 encode the 20-byte hash
-    // EVP_EncodeBlock writes 4 bytes for every 3 input bytes (20 bytes -> 28 chars + null terminator)
     char base64Out[32] = {0};
     EVP_EncodeBlock(reinterpret_cast<unsigned char*>(base64Out), hash, SHA_DIGEST_LENGTH);
 
     return std::string(base64Out);
 }
-
-// ============================================================================
-// 2. WebSocket Protocol & Raw Socket I/O
-// ============================================================================
 
 bool websocket_handshake(int socket, const KeyValueMap& header_map) {
     std::string client_key = header_map.at("sec-websocket-key");;
@@ -51,7 +40,7 @@ bool websocket_handshake(int socket, const KeyValueMap& header_map) {
 
 void websocket_send(int socket, const std::string& message, uint8_t opcode = 0x01) {
     std::vector<uint8_t> frame;
-    frame.push_back(0x80 | opcode); // FIN bit + Opcode
+    frame.push_back(0x80 | opcode);
 
     if (message.size() <= 125) {
         frame.push_back(static_cast<uint8_t>(message.size()));
@@ -86,13 +75,13 @@ void ws_search_request(int socket, const KeyValueMap& header_map, std::string& b
 
     while (true) {
         uint8_t header[2];
-        if (!recv(socket, header, 2, 0)) break;
+        if (recv(socket, header, 2, 0) <= 0) break;
 
         uint8_t opcode = header[0] & 0x0F;
         bool masked = (header[0] & 0x80) != 0;
         uint64_t payloadLen = header[1] & 0x7F;
 
-        if (opcode == 0x08) { // Close frame
+        if (opcode == 0x08) {
             websocket_send(socket, "", 0x08);
             break;
         }
@@ -122,41 +111,59 @@ void ws_search_request(int socket, const KeyValueMap& header_map, std::string& b
             }
         }
 
-        if (opcode == 0x01) { // Text frame
+        if (opcode == 0x01) {
             std::string msg(payload.begin(), payload.end());
             std::cout << "Received: " << msg << "\n";
             KeyValueMap params = parse_search_params(msg);
             std::string query = params["query"];
 
-            std::atomic<int> callback_stage{0};
-            int old_callback_stage = callback_stage.load();
-            std::string callback_response;
-            std::function<void(std::string&)> callback = [&](std::string& response) {
-                callback_response = response;
-                callback_stage++;
-                callback_stage.notify_one();
+            std::mutex mtx;
+            std::condition_variable cv;
+            std::unique_lock<std::mutex> lock(mtx);
+            bool done = false;
+            int last_stage_done = 0;
+
+            std::function<void(int, std::string&)> callback = [&](int stage, std::string& response) {
+                {
+                    std::lock_guard<std::mutex> lock(mtx);
+                    if (done) return;
+
+                    if (stage == 1) {
+                        StringSet words = words_extractor(response);
+                        std::string expansion;
+                        for (auto w: words) if (w.size() > 2) expansion += '"' + w + "\",";
+                        if (!expansion.empty()) expansion.pop_back();
+                        websocket_send(socket, "{ \"stage\": \"query_expansion\", \"data\": {\"original\": \"" + query + "\", \"expanded_terms\": [" + expansion + "]} }");
+                        last_stage_done = 1;
+                    }
+                    else if (stage == 2) {
+                        websocket_send(socket, "{ \"stage\": \"keyword_search\", \"data\": " + response + " }");
+                        last_stage_done = 2;
+                        done = true;
+                    }
+                }
+                if (done) cv.notify_one();
             };
+
             std::cout << "start search\n";
             std::thread search_thread(get_search_result, query, callback);     
 
-            while(true) {
-                callback_stage.wait(old_callback_stage);
-                old_callback_stage++;
-                if (old_callback_stage == 1) {
-                    StringSet words = words_extractor(callback_response);
-                    std::string expansion;
-                    for (auto w: words) if (w.size() > 2) expansion += '"' + w + "\",";
-                    if (!expansion.empty()) expansion.pop_back();
-                    websocket_send(socket, "{ \"stage\": \"query_expansion\", \"data\": {\"original\": \"" + query + "\", \"expanded_terms\": [" + expansion + "]} }");
-                }
-                else if (old_callback_stage == 2) {
-                    websocket_send(socket, "{ \"stage\": \"keyword_search\", \"data\": " + callback_response + " }");
-                    break;
-                }
+            cv.wait_for(lock, std::chrono::seconds(60), [&]{ return done; });
+            done = true;
+
+            if (last_stage_done == 0) {
+                websocket_send(socket, "{ \"stage\": \"query_expansion\", \"data\": {\"original\": \"" + query + "\", \"expanded_terms\": []} }");
             }
+
+            if (last_stage_done < 2) {
+                websocket_send(socket, "{ \"stage\": \"keyword_search\", \"data\": {\"results\": [], \"time_ms\": 0} }");
+            }
+
             websocket_send(socket, "{ \"stage\": \"done\" }");
+
+            lock.unlock();
             if (search_thread.joinable()) search_thread.join();
-        } else if (opcode == 0x09) { // Ping -> Pong
+        } else if (opcode == 0x09) {
             websocket_send(socket, std::string(payload.begin(), payload.end()), 0x0A);
         }
     }
