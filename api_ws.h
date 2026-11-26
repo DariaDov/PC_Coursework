@@ -116,7 +116,7 @@ void ws_search_request(int socket, const KeyValueMap& header_map, std::string& b
             std::cout << "Received: " << msg << "\n";
             dom::parser parser;
             auto params = parse_request_params(msg, parser);
-            std::string query = std::string(params["query"].get_string());
+            std::string query = std::string(params["query"].get_string().value());
 
             std::mutex mtx;
             std::condition_variable cv;

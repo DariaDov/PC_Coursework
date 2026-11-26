@@ -119,7 +119,7 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
     }
 
     IndexThreadPool t_pool;
-    int threads = static_cast<int>(params["threads"].get_int64());
+    int threads = static_cast<int>(params["threads"].get_int64().value());
     t_pool.initialize(threads, index_thread_worker);
 
     auto start = std::chrono::steady_clock::now();

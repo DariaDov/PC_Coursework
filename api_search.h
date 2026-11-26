@@ -177,8 +177,8 @@ void search_request(int socket, const KeyValueMap& header_map, std::string& body
         return;
     }
 
-    std::string query = std::string(params["query"].get_string());
-    std::string mode = std::string(params["mode"].get_string());
+    std::string query = std::string(params["query"].get_string().value());
+    std::string mode = std::string(params["mode"].get_string().value());
 
     std::cout << query << " | " << mode << std::endl;
 
