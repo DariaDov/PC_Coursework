@@ -1,20 +1,19 @@
 @startuml
-title Sequence: Check server status
+title Sequence: Check server health
 
 actor Admin
 participant "HttpServer" as S
-participant "StatusHandler" as H
+participant "HealthHandler" as H
 participant "OllamaClient" as C
 participant "ExternalOllama" as O
 
 Admin -> S : GET /api/health
-S -> H : handle(request)
-H -> C : isAvailable()
-C -> O : GET /api/tags
+S -> H : health_request()
+H -> C : ollama_health()
+C -> O : GET /api/version
 
 O --> C : 200 OK / error
 C --> H : true / false
 
-H --> S : {"status":"ok","ollama":true|false}
-S --> Admin : 200 OK
+H --> Admin : {"status":"ok","ollama":true|false}
 @enduml

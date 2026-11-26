@@ -1,8 +1,3 @@
-// POST /api/index {threads: N}
-// POST /api/search (mode=keyword)
-// GET /api/stats
-// GET /api/health (повертає сатус 200)
-   
 #pragma once
 #include <iostream>
 #include <sstream>
@@ -18,7 +13,6 @@
 #include "api_search.h"
 #include "api_health.h"
 #include "api_ws.h"
-
 
 void handle_request(int socket) {
     std::string buffer;

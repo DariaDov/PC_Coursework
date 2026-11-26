@@ -1,6 +1,7 @@
-FROM ubuntu:24.04
+FROM gcc:14
 WORKDIR /app
-COPY ./build/Coursework .
-COPY ./stop_words.txt .
-COPY ./index.html .
-CMD ["./Coursework"]
+COPY . .
+RUN wget https://github.com/simdjson/simdjson/blob/master/singleheader/simdjson.h
+RUN wget https://github.com/simdjson/simdjson/blob/master/singleheader/simdjson.cpp
+RUN c++ --std=c++20 -O2 ./server.cpp ./simdjson.cpp -lssl -lcrypto -o server
+CMD ["./server"]

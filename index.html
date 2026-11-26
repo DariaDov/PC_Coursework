@@ -74,19 +74,13 @@
     <h1>Build index</h1>
     <form id="index-form">
         <div>
-            <label for="file">File:</label>
-            <input id="file" name="file" type="file" required>
-        </div>
-        <br>
-        <div>
             <label for="threads">Threads:</label>
             <input id="threads" name="threads" type="number" value="1" min="1" required>
         </div>
         <br>    
-        <button type="submit">Upload</button>
+        <button type="submit">Index</button>
     </form>
     <pre id="output"></pre>
-
 
     <h1>WebSocket Search</h1>
     <form id="wsForm">
@@ -132,19 +126,19 @@
         document.getElementById('index-form').addEventListener('submit', async (e) => {
             e.preventDefault();
             const output = document.getElementById('output');
-            const file = document.getElementById('file').files[0];
             const threads = document.getElementById('threads').value;
-
-            const formData = new FormData();
-            formData.append('file', file);
-            formData.append('threads', threads);
 
             output.textContent = 'Sending...';
 
             try {
                 const response = await fetch('/api/index', {
-                method: 'POST',
-                body: formData
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        threads: parseInt(threads)
+                    })
                 });
                 const text = await response.text();
                 output.textContent = `Successfully indexed`;

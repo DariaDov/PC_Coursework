@@ -1,29 +1,35 @@
 @startuml
 title Sequence: Build inverted index
 
-actor Admin
+actor User
+participant "Web UI" as UI
+participant "HttpServer" as HH
 participant "IndexHandler" as H
+participant "TaskProducer" as P
 participant "IndexService" as IS
 participant "ThreadPool" as TP
 participant "Worker n" as W
-participant "IndexTask" as T
-participant "InvertedIndex" as II
+participant "Indexer" as I
+participant "TagInvertedIndex" as TII
+participant "TextInvertedIndex" as XII
 
-Admin -> H : POST /api/index {"threads": n}
-H -> IS : buildIndex(n)
-activate IS
-IS -> IS : start timer
-IS -> TP : new ThreadPool(n)
-IS -> TP : submit(new IndexTask(file))
+User -> UI : press Index
+UI -> HH : POST /api/index {"threads": n}
+HH -> H : index_request()
+H -> P : index_task_producer()
 
+activate H
+H -> H : start timer
+P -> TP : enqueue()
 TP -> W : take task from queue
-W -> T : run()
-T -> T : tokenize(text)
-T -> II : addDocument()
-
-IS -> TP : awaitCompletion()
-IS -> IS : stop timer
-IS --> H : IndexResult(docs, time_ms)
+W -> W : read file
+W -> I : dataset_indexer()
+I -> TII : push_back(tag words, doc_id)
+I -> XII : push_back(text words, doc_id)
+H -> TP : await completion
+TP --> H : complited
+H -> H : stop timer
+H --> UI : {"status":"ok","documents_indexed":...,"time_ms":...}
 deactivate IS
-H --> Admin : {"status":"ok","documents_indexed":...,"time_ms":...}
+UI --> User : response
 @enduml

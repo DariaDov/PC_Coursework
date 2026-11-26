@@ -24,8 +24,6 @@ using DataArray = ThreadSafeVector<Data>;
 using KeyValueMap = std::map<std::string, std::string>; 
 using StringSet = std::set<std::string>;
 
-DataArray books;
-
 using StopWords = std::set<std::string>;
 using IndexMap = HashMap<std::string, ThreadSafeVector<std::size_t>>;
 
@@ -49,3 +47,4 @@ std::string ollama_host = "127.0.0.1";
 int ollama_port = 11434;
 #define BOOK_SEARCH_OLLAMA_MODEL "BOOK_SEARCH_OLLAMA_MODEL"
 std::string ollama_model = "hf.co/s-emanuilov/query-expansion-Qwen2.5-7B-GGUF:Q8_0";
+std::string data_path = "./Data";

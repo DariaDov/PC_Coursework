@@ -3,13 +3,16 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <fstream>
+#include <filesystem>
 #include "simdjson.h"
 #include "string_utils.h"
 #include "network.h"
 #include "data.h"
 #include "thread_pool.h"
+#include "file_utils.h"
 
 using namespace simdjson;
+namespace fs = std::filesystem;
 
 struct IndexTask {
     size_t idx;
@@ -49,42 +52,42 @@ void string_indexer(const std::size_t doc_id, const std::string& str, const Stop
 	index.push_back(word_list, doc_id);
 }
 
-void dataset_indexer(const size_t pos) {
-    Data book;
-    books.get(pos, book);
-    std::string tag = book.author + " " + book.year + " " + book.title;
+void dataset_indexer(const size_t pos, const std::string& author, const std::string& year, const std::string& title, const std::string& text) {
+    std::string tag = author + " " + year + " " + title;
     string_indexer(pos, tag, stop_words, tag_index);
-    string_indexer(pos, book.text, stop_words, text_index);
+    string_indexer(pos, text, stop_words, text_index);
 }
 
 int index_thread_worker(IndexTask& task) {
-    dataset_indexer(task.idx);
+    std::string author, year, title, text, pages;
+    read_file(task.idx, title, author, year, pages, text);
+
+    std::cout << task.idx << " ";
+    dataset_indexer(task.idx, author, year, title, text);
     return 0;
 }
 
 using IndexThreadPool = ThreadPool<IndexTask>;
 
-int index_task_producer(const std::string& file_data, IndexThreadPool& thread_pool) {
-    ondemand::parser parser;
-    padded_string json(file_data);
-    ondemand::document dataset = parser.iterate(json);
-    auto d = dataset["array"];
-
-    for (auto data : d) {
-        Data book;
-
-        book.title = std::string(data["title"].get_string().value());
-        book.author = std::string(data["author"].get_string().value());
-        book.year = std::to_string(data["year"].get_int64().value());
-        book.page_count =std::to_string(data["page_count"].get_int64().value());
-        book.text = std::string(data["full_text"].get_string().value());
-        
-        auto pos = books.push_back(book);
-        IndexTask task{pos - 1};
-        thread_pool.enqueue(task);
+int index_task_producer(IndexThreadPool& thread_pool) {
+    if (!fs::exists(data_path) || !fs::is_directory(data_path)) {
+        std::cout << "Directory does not exist: " << data_path << '\n';
+        return -1;
     }
 
-    return books.size();
+    int cnt = 0;
+    for (const auto& entry : fs::directory_iterator(data_path)) {
+        if (entry.is_regular_file()) {
+            if (entry.path().extension() == ".txt") {
+                IndexTask task{};
+                task.idx = std::stoull(entry.path().stem().string());
+                thread_pool.enqueue(task);
+                cnt++;
+            }
+        }
+    }
+
+    return cnt;
 }
 
 void index_request(int socket, const KeyValueMap& header_map, std::string& body) {
@@ -109,72 +112,21 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
         return;
     }
 
-    size_t b_pos = header_map.at(CONTENT_TYPE).find(MULTYPART_BOUNDARY_PREFIX);
-    if (b_pos == std::string::npos) {
-        send_http_response(socket, 400, "Bad Request", "Missing multipart boundary.\n");
-        return;
-    }
-
-    std::string boundary = "--" + header_map.at(CONTENT_TYPE).substr(b_pos + std::strlen(MULTYPART_BOUNDARY_PREFIX));
-
-    std::string param_value;
-    std::string file_data;
-    size_t pos = 0;
-
-    while ((pos = body.find(boundary, pos)) != std::string::npos) {
-        if (body.compare(pos + boundary.length(), 2, "--") == 0) break;
-
-        size_t part_header_end = body.find("\r\n\r\n", pos);
-        if (part_header_end == std::string::npos) break;
-
-        std::string headers = body.substr(pos, part_header_end - pos);
-        size_t data_start = part_header_end + 4;
-
-        size_t next_boundary = body.find("\r\n" + boundary, data_start);
-        if (next_boundary == std::string::npos) break;
-
-        std::string content = body.substr(data_start, next_boundary - data_start);
-
-        KeyValueMap b_header_map;
-        header_parser(headers, b_header_map);
-        int error = 0;
-        std::string filename = extract_param(b_header_map[CONTENT_DISPOSITION], "filename", error);
-        if (error < 0) {
-            send_http_response(socket, 400, "Bad Request", "Incorrect value for filename parameter.\n");
-            return;
-        }
-
-        std::string name = extract_param(b_header_map[CONTENT_DISPOSITION], "name", error);
-        if (error < 0) {
-            send_http_response(socket, 400, "Bad Request", "Incorrect value for name parameter.\n");
-            return;
-        }
-
-        if (!filename.empty()) {
-            file_data = content;
-        } else if (!name.empty()) {
-            param_value = content;
-        }
-
-        pos = next_boundary + 2;
-    }
-
-    if (file_data.size() == 0 || param_value.size() == 0) {
-        send_http_response(socket, 400, "Bad Request", "Missing file or param section.\n");
+    dom::parser parser;
+    dom::element params;
+    if (get_request_body(socket, header_map, body, parser, params) < 0) {
         return;
     }
 
     IndexThreadPool t_pool;
-
-    int threads = std::stoull(param_value);
+    int threads = static_cast<int>(params["threads"].get_int64());
     t_pool.initialize(threads, index_thread_worker);
 
     auto start = std::chrono::steady_clock::now();
-    books.clear();
     text_index.clear();
     tag_index.clear();
 
-    int tasks_cnt = index_task_producer(file_data, t_pool);
+    int tasks_cnt = index_task_producer(t_pool);
 
     while (t_pool.tasks_complited < tasks_cnt) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -183,14 +135,22 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
     auto end = std::chrono::steady_clock::now();
     auto dur = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
 
-    send_http_response_extra(socket, 200, "OK", "Access-Control-Allow-Origin: *", "");
-
     text_index.print_stats();
     tag_index.print_stats();
 
-    index_stat.documents = books.size();
+    index_stat.documents = tasks_cnt;
     index_stat.index_build_time_ms = dur;
     index_stat.threads_used = threads;
 
     std::cout << dur << std::endl;
+
+    std::string response_body = std::format(
+        "{{ \"status\": \"ok\", \"documents_indexed\": {}, \"time_ms\": {} }}\n", 
+        index_stat.documents, 
+        index_stat.index_build_time_ms
+    );
+
+    send_http_response(socket, 200, "OK", response_body, APPLICATION_JSON);
+
+    // send_http_response_extra(socket, 200, "OK", "Access-Control-Allow-Origin: *", response_body);
 }

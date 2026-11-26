@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <sstream>
 #include <map>
+#include "simdjson.h"
 #include "data.h"
 #include "string_utils.h"
+
+using namespace simdjson;
 
 #define CONTENT_LENGH "content-length"
 #define CONTENT_TYPE "content-type"
@@ -57,4 +60,34 @@ std::string extract_param(const std::string& header, std::string param, int& err
         return "";
     }
     return header.substr(start, end - start);
+}
+
+dom::element parse_request_params(const std::string& body, dom::parser& parser) {
+    padded_string json(body);
+    return parser.parse(json);
+}
+
+int get_request_body(const int socket, const KeyValueMap& header_map, std::string& body, dom::parser& parser, dom::element& params) {
+    if (!header_map.contains(CONTENT_LENGH) || !header_map.contains(CONTENT_TYPE)) {
+        send_http_response(socket, 400, "Bad Request", "Missing Content-Length or Content-Type.\n");
+        return -1;
+    }
+
+    size_t content_length = std::stoull(header_map.at(CONTENT_LENGH));
+
+    char temp[4096];
+    while (body.size() < content_length) {
+        int bytes = recv(socket, temp, sizeof(temp), 0);
+        if (bytes <= 0) break;
+        body.append(temp, bytes);
+    }
+
+    if (body.size() < content_length) {
+        send_http_response(socket, 400, "Bad Request", "Incomplete request body.\n");
+        return -1;
+    }
+
+    params = parse_request_params(body, parser);
+
+    return 0;
 }

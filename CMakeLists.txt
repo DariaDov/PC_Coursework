@@ -7,8 +7,8 @@ set(CMAKE_CXX_FLAGS "-O2")
 
 link_libraries(ssl crypto)
 
-add_executable(Coursework server.cpp simdjson.cpp)
-add_executable(Client client.cpp simdjson.cpp)
+add_executable(serever server.cpp simdjson.cpp)
+add_executable(client client.cpp simdjson.cpp)
 
 include(CTest)
 enable_testing()

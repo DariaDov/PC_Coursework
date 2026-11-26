@@ -6,29 +6,29 @@ participant "CLI Client" as CLI
 participant "HttpServer" as S
 participant "SearchHandler" as H
 participant "SearchService" as SS
-participant "QueryExpander" as QE
 participant "OllamaRequestQueue" as Q
-participant "OllamaClient" as OC
 participant "External Ollama" as O
-participant "InvertedIndex" as II
+participant "TagInvertedIndex" as XII
+participant "TextInvertedIndex" as TII
 participant "Scorer" as SC
 
-User -> CLI : ./search "some text..."
+User -> CLI :  ./client localhost:5000 "text"
 CLI -> S : POST /api/search {"query":..., "mode":"keyword"}
-S -> H : handle(request)
-H -> SS : search(query, "keyword")
-SS -> QE : expand(query)
-QE -> Q : submit(prompt)
-Q -> OC : generate(prompt)
-OC -> O : POST /api/generate
-O --> OC : generated text
-OC --> Q : response
-Q --> QE : response
-QE --> SS : expanded keyword
-SS -> II : getDocument(keyword)
-II --> SS : document index
-SS -> SC : score(documents, keywords)
-SC --> SS : List<SearchResult>
+S -> H : search_request(request)
+H -> SS : get_search_result(query)
+SS -> Q : enqueue(query)
+Q -> O : POST /api/generate
+O --> Q : generated text
+Q --> SS : expansion
+SS -> SC : scoring tags
+XII <- SC : get documents ids
+SC <-- XII : documents ids
+SC --> SS : tag scores
+SS -> SC : scoring text
+SC -> TII : get documents ids
+TII --> SC : documents ids
+SC --> SS : text scores
+SS -> SS : merge scores
 SS --> H : response
 H --> S : JSON
 S --> CLI : {"results":[...],"time_ms":...}

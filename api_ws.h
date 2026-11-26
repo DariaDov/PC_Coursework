@@ -114,8 +114,9 @@ void ws_search_request(int socket, const KeyValueMap& header_map, std::string& b
         if (opcode == 0x01) {
             std::string msg(payload.begin(), payload.end());
             std::cout << "Received: " << msg << "\n";
-            KeyValueMap params = parse_search_params(msg);
-            std::string query = params["query"];
+            dom::parser parser;
+            auto params = parse_request_params(msg, parser);
+            std::string query = std::string(params["query"].get_string());
 
             std::mutex mtx;
             std::condition_variable cv;

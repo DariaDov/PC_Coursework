@@ -71,6 +71,40 @@ std::vector<std::pair<int, int>> search(std::string query) {
     return scores;
 }
 
+builder::string_builder response_body_constructor(const std::vector<std::pair<int, int>>& scores, unsigned long long dur) {
+    builder::string_builder sb;
+    sb.start_object();
+    sb.escape_and_append_with_quotes("results");
+    sb.append_colon();
+    sb.start_array();
+
+    for (int i = 0; i < std::min((size_t)MAX_SEARCH_RESULT, scores.size()); i++) {
+        std::string author, year, title, text, pages;
+        read_file(scores[i].first, title, author, year, pages, text);
+
+        if (i > 0) sb.append_comma();
+
+        sb.start_object();
+        sb.append_key_value<"doc_id">(scores[i].first);
+        sb.append_comma();
+        sb.append_key_value<"score">(scores[i].second / 100.0);
+        sb.append_comma();
+        sb.append_key_value<"year">(year);
+        sb.append_comma();
+        sb.append_key_value<"title">(title);
+        sb.append_comma();
+        sb.append_key_value<"snippet">("..." + utf8_tail(text, 1500) + "...");
+        sb.end_object();
+    }
+
+    sb.end_array();
+    sb.append_comma();
+    sb.append_key_value<"time_ms">(dur);
+    sb.end_object();
+
+    return sb;
+}
+
 std::string get_search_result(const std::string& query, std::function<void(int, std::string&)> callback) {
     auto start = std::chrono::steady_clock::now();
     
@@ -104,49 +138,10 @@ std::string get_search_result(const std::string& query, std::function<void(int, 
     auto end = std::chrono::steady_clock::now();
     auto dur = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
 
-    builder::string_builder sb;
-    sb.start_object();
-    sb.escape_and_append_with_quotes("results");
-    sb.append_colon();
-    sb.start_array();
-
-    for (int i = 0; i < std::min((size_t)MAX_SEARCH_RESULT, scores.size()); i++) {
-        if (i > 0) sb.append_comma();
-
-        sb.start_object();
-        sb.append_key_value<"doc_id">(scores[i].first);
-        sb.append_comma();
-        sb.append_key_value<"score">(scores[i].second / 100.0);
-        sb.append_comma();
-        sb.append_key_value<"year">(books[scores[i].first].year);
-        sb.append_comma();
-        sb.append_key_value<"title">(books[scores[i].first].title);
-        sb.append_comma();
-        const auto& text = books[scores[i].first].text;
-        sb.append_key_value<"snippet">("..." + utf8_tail(text, 1500) + "...");
-        sb.end_object();
-    }
-
-    sb.end_array();
-    sb.append_comma();
-    sb.append_key_value<"time_ms">(dur);
-    sb.end_object();
-
+    auto sb = response_body_constructor(scores, dur);
     std::string json(sb.c_str()); 
     if (callback) callback(2, json);
     return json;
-}
-
-KeyValueMap parse_search_params(const std::string& body) {
-    KeyValueMap params;
-
-    dom::parser parser;
-    padded_string json(body);
-    dom::element json_dom = parser.parse(json);
-    params["query"] = json_dom["query"];
-    params["mode"] = json_dom["mode"];
-
-    return params;
 }
 
 void search_request(int socket, const KeyValueMap& header_map, std::string& body, std::function<void(int, std::string&)> callback = nullptr) {
@@ -176,9 +171,16 @@ void search_request(int socket, const KeyValueMap& header_map, std::string& body
         return;
     }
 
-    KeyValueMap params = parse_search_params(body);
+    dom::parser parser;
+    dom::element params;
+    if (get_request_body(socket, header_map, body, parser, params) < 0) {
+        return;
+    }
 
-    std::cout << params["query"] << " | " << params["mode"] << std::endl;
+    std::string query = std::string(params["query"].get_string());
+    std::string mode = std::string(params["mode"].get_string());
 
-    send_http_response_extra(socket, 200, "OK", "Access-Control-Allow-Origin: *", get_search_result(params["query"], callback), APPLICATION_JSON);
+    std::cout << query << " | " << mode << std::endl;
+
+    send_http_response_extra(socket, 200, "OK", "Access-Control-Allow-Origin: *", get_search_result(query, callback), APPLICATION_JSON);
 }

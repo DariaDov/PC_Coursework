@@ -3,29 +3,39 @@ title Sequence: Search from Web UI
 
 actor User
 participant "Web UI" as UI
+participant "HttpServer" as H
 participant "WebSocketSearchHandler" as WS
 participant "SearchService" as SS
-participant "QueryExpander" as QE
+participant "OllamaRequestQueue" as Q
 participant "External Ollama" as O
-participant "InvertedIndex" as II
+participant "TagInvertedIndex" as XII
+participant "TextInvertedIndex" as TII
+participant "Scorer" as SC
 
 User -> UI : enter query, press Search
-UI -> WS : connect /ws/search
-WS -> SS : searchStreaming(query, listener)
+UI -> H : GET /ws/search {"query":..., "mode":"keyword"}
+H -> WS : ws_search_request(request)
+WS -> SS : get_search_result(query)
 
-SS -> QE : expand(query)
-QE -> O : POST /api/generate
-O --> QE : keywords
-QE --> SS : expanded keyword
-SS --> WS : onStage("query_expansion", data)
-WS --> UI : {"stage":"query_expansion","data":{"original":...,"expanded_terms":[...]}}
+SS -> Q : enqueue(query)
+Q -> O : POST /api/generate
+O --> Q : generated text
+Q --> SS : expansion
 
-SS -> II : lookup and scoring for each keyword
-II --> SS : results
-SS --> WS : onStage("keyword_search", data)
-WS --> UI : {"stage":"keyword_search","data":{"results":[...],"time_ms":...}}
-
-SS --> WS : onDone()
-WS --> UI : {"stage":"done"}
+SS --> WS : expansion
+WS --> UI : "stage": "query_expansion", "data":{"original": "...", "expanded_terms": [...]}
+ 
+SS -> SC : scoring tags
+XII <- SC : get documents ids
+SC <-- XII : documents ids
+SC --> SS : tag scores
+SS -> SC : scoring text
+SC -> TII : get documents ids
+TII --> SC : documents ids
+SC --> SS : text scores
+SS -> SS : merge scores
+SS --> WS : response
+WS --> UI : "stage": "keyword_search", "data":{"results": [...], "time_ms":...}
+WS --> UI : "stage": "done"
 UI --> User : formatted output
 @enduml
