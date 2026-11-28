@@ -9,7 +9,7 @@
 
 using namespace simdjson;
 
-#define CONTENT_LENGH "content-length"
+#define CONTENT_LENGTH "content-length"
 #define CONTENT_TYPE "content-type"
 #define MULTYPART_BOUNDARY_PREFIX "boundary="
 #define CONTENT_DISPOSITION "content-disposition"
@@ -62,18 +62,31 @@ std::string extract_param(const std::string& header, std::string param, int& err
     return header.substr(start, end - start);
 }
 
-dom::element parse_request_params(const std::string& body, dom::parser& parser) {
+int parse_request_params(const std::string& body, dom::parser& parser, dom::element& params) {
     padded_string json(body);
-    return parser.parse(json);
+    auto error = parser.parse(json).get(params);
+
+    if (error) {
+        std::cerr << "Parse failed: " << error << std::endl;
+        return -1;
+    }
+    return 0;
 }
 
 int get_request_body(const int socket, const KeyValueMap& header_map, std::string& body, dom::parser& parser, dom::element& params) {
-    if (!header_map.contains(CONTENT_LENGH) || !header_map.contains(CONTENT_TYPE)) {
+    if (!header_map.contains(CONTENT_LENGTH) || !header_map.contains(CONTENT_TYPE)) {
         send_http_response(socket, 400, "Bad Request", "Missing Content-Length or Content-Type.\n");
         return -1;
     }
-
-    size_t content_length = std::stoull(header_map.at(CONTENT_LENGH));
+    
+    size_t content_length;
+    try {
+        content_length = std::stoull(header_map.at(CONTENT_LENGTH));
+    } 
+    catch (...){
+        send_http_response(socket, 400, "Bad Request", "Incorrect content length.\n");
+        return -1;
+    }
 
     char temp[4096];
     while (body.size() < content_length) {
@@ -87,7 +100,10 @@ int get_request_body(const int socket, const KeyValueMap& header_map, std::strin
         return -1;
     }
 
-    params = parse_request_params(body, parser);
+    if (parse_request_params(body, parser, params) < 0) {
+        send_http_response(socket, 400, "Bad Request", "Incorrect json request params.\n");
+        return -1;
+    }
 
     return 0;
 }

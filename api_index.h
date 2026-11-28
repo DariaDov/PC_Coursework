@@ -11,6 +11,8 @@
 #include "thread_pool.h"
 #include "file_utils.h"
 
+#define THREADS "threads"
+
 using namespace simdjson;
 namespace fs = std::filesystem;
 
@@ -27,7 +29,7 @@ void load_stop_words() {
     std::ifstream f(stop_words_file);
     std::string wrd;
     while (f >> wrd) {
-	stop_words.insert(wrd);
+	    stop_words.insert(wrd);
     }
     f.close();     
 }
@@ -60,9 +62,9 @@ void dataset_indexer(const size_t pos, const std::string& author, const std::str
 
 int index_thread_worker(IndexTask& task) {
     std::string author, year, title, text, pages;
-    read_file(task.idx, title, author, year, pages, text);
-
-    std::cout << task.idx << " ";
+    if (read_file(task.idx, title, author, year, pages, text) < 0) {
+        std::cout << "Error: could not open file or file content isn't complete " << get_file_name(task.idx) << std::endl;
+    }
     dataset_indexer(task.idx, author, year, title, text);
     return 0;
 }
@@ -78,11 +80,14 @@ int index_task_producer(IndexThreadPool& thread_pool) {
     int cnt = 0;
     for (const auto& entry : fs::directory_iterator(data_path)) {
         if (entry.is_regular_file()) {
-            if (entry.path().extension() == ".txt") {
+            if (file_name_check(entry.path().filename().string())) {
                 IndexTask task{};
                 task.idx = std::stoull(entry.path().stem().string());
                 thread_pool.enqueue(task);
                 cnt++;
+            }
+            else {
+                std::cout << "File " << entry.path().filename().string() << " skipped because of incorrect naming" << std::endl;
             }
         }
     }
@@ -90,27 +95,17 @@ int index_task_producer(IndexThreadPool& thread_pool) {
     return cnt;
 }
 
+bool check_index_params(const dom::element& params) {
+    simdjson::dom::element field;
+    auto error = params[THREADS].get(field);
+    if (error == simdjson::NO_SUCH_FIELD || !params[THREADS].is_uint64()) {
+        return false;
+    }
+    return true;
+}
+
 void index_request(int socket, const KeyValueMap& header_map, std::string& body) {
     std::unique_lock lock(index_mtx);
-
-    if (!header_map.contains(CONTENT_LENGH) || !header_map.contains(CONTENT_TYPE)) {
-        send_http_response(socket, 400, "Bad Request", "Missing Content-Length or Content-Type.\n");
-        return;
-    }
-
-    size_t content_length = std::stoull(header_map.at(CONTENT_LENGH));
-
-    char temp[4096];
-    while (body.size() < content_length) {
-        int bytes = recv(socket, temp, sizeof(temp), 0);
-        if (bytes <= 0) break;
-        body.append(temp, bytes);
-    }
-
-    if (body.size() < content_length) {
-        send_http_response(socket, 400, "Bad Request", "Incomplete request body.\n");
-        return;
-    }
 
     dom::parser parser;
     dom::element params;
@@ -118,8 +113,13 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
         return;
     }
 
+    if (!check_index_params(params)) {
+        send_http_response(socket, 400, "Bad Request", "Incorrect param name or value\n");
+        return;
+    }
+
     IndexThreadPool t_pool;
-    int threads = static_cast<int>(params["threads"].get_int64().value());
+    int threads = static_cast<int>(params[THREADS].get_int64().value());
     t_pool.initialize(threads, index_thread_worker);
 
     auto start = std::chrono::steady_clock::now();
@@ -127,6 +127,11 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
     tag_index.clear();
 
     int tasks_cnt = index_task_producer(t_pool);
+
+    if (tasks_cnt <= 0 ){
+        send_http_response(socket, 500, "Internal Server Error", "No dataset folder or dataset is empty.\n");
+        return;
+    }
 
     while (t_pool.tasks_complited < tasks_cnt) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -142,7 +147,7 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
     index_stat.index_build_time_ms = dur;
     index_stat.threads_used = threads;
 
-    std::cout << dur << std::endl;
+    std::cout << "Duration: " << dur << " ms" << std::endl;
 
     std::string response_body = std::format(
         "{{ \"status\": \"ok\", \"documents_indexed\": {}, \"time_ms\": {} }}\n", 
@@ -151,6 +156,4 @@ void index_request(int socket, const KeyValueMap& header_map, std::string& body)
     );
 
     send_http_response(socket, 200, "OK", response_body, APPLICATION_JSON);
-
-    // send_http_response_extra(socket, 200, "OK", "Access-Control-Allow-Origin: *", response_body);
 }

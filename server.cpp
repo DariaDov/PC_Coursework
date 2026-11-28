@@ -13,33 +13,40 @@ int sock = socket(AF_INET, SOCK_STREAM, 0);
 void resolve_env_var(std::string& var, const std::string& env_var_name) {
     char *value = std::getenv(env_var_name.c_str());
     if (value) {
-	var = std::move(std::string(value));
-	std::cout << "env: " << env_var_name << " = " << value << std::endl;
+        var = std::move(std::string(value));
+        std::cout << "env: " << env_var_name << " = " << value << std::endl;
     }
     else {
-	std::cout << env_var_name << " not found, use default: " << var << std::endl;
+	    std::cout << env_var_name << " not found, use default: " << var << std::endl;
     }
 }
 
-void resolve_env_var(int& var, const std::string& env_var_name) {
+int resolve_env_var(int& var, const std::string& env_var_name) {
     char *value = std::getenv(env_var_name.c_str());
     if (value) {
-	var = std::stoi(value);
-	std::cout << "env: " << env_var_name << " = " << value << std::endl;
+        try {
+            var = std::stoi(value);
+        }
+        catch (...) {
+            std::cout << env_var_name << " value convertion error: " << var << std::endl;
+            return -1;
+        }
+        std::cout << "env: " << env_var_name << " = " << value << std::endl;
     }
     else {
-	std::cout << env_var_name << " not found, use default: " << var << std::endl;
+        std::cout << env_var_name << " not found, use default: " << var << std::endl;
     }
+    return 0;
 }
 
 int main(int, char**){
     std::cout.setf(std::ios::unitbuf);
 
     resolve_env_var(listen_address, BOOK_SEARCH_LISTEN_ADDRESS);
-    resolve_env_var(listen_port, BOOK_SEARCH_LISTEN_PORT);
+    if (resolve_env_var(listen_port, BOOK_SEARCH_LISTEN_PORT) < 0) return 1;
     resolve_env_var(stop_words_file, BOOK_SEARCH_STOP_WORDS_FILE);
     resolve_env_var(ollama_host, BOOK_SEARCH_OLLAMA_HOST);
-    resolve_env_var(ollama_port, BOOK_SEARCH_OLLAMA_PORT);
+    if (resolve_env_var(ollama_port, BOOK_SEARCH_OLLAMA_PORT) < 0) return 1;
     resolve_env_var(ollama_model, BOOK_SEARCH_OLLAMA_MODEL);
 
     if (sock == -1) {

@@ -115,7 +115,16 @@ void ws_search_request(int socket, const KeyValueMap& header_map, std::string& b
             std::string msg(payload.begin(), payload.end());
             std::cout << "Received: " << msg << "\n";
             dom::parser parser;
-            auto params = parse_request_params(msg, parser);
+            dom::element params;
+            if (parse_request_params(msg, parser, params) < 0) {
+                return;
+            }
+
+            if (!check_search_params(params)) {
+                send_http_response(socket, 400, "Bad Request", "Incorrect param name or value\n");
+                return;
+            }
+
             std::string query = std::string(params["query"].get_string().value());
 
             std::mutex mtx;

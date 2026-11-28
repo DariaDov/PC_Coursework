@@ -29,11 +29,18 @@ int main(int arg_cnt, char** args){
     inet_ntop(addr->ai_family, &((struct sockaddr_in *)addr->ai_addr)->sin_addr, ip_str, sizeof ip_str);
     freeaddrinfo(addr);
 
-    sockaddr_in server_addr = {
-        .sin_family = AF_INET,
-        .sin_port = htons(std::stoi(server_port)),
-        .sin_addr = {.s_addr = inet_addr(ip_str)}
-    };
+    sockaddr_in server_addr;
+    try {
+        server_addr = {
+            .sin_family = AF_INET,
+            .sin_port = htons(std::stoi(server_port)),
+            .sin_addr = {.s_addr = inet_addr(ip_str)}
+        };
+    }
+    catch (...) {
+        std::cout << "Incorrect server port" << std::endl;
+        return 1;
+    }
 
     int sock = socket(AF_INET, SOCK_STREAM, 0);
     if (sock < 0) {

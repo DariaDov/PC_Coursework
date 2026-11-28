@@ -2,6 +2,7 @@
 #include <string>
 #include <algorithm>
 #include <cctype>
+#include <regex>
 #include "data.h"
 
 void remove_whitespace(std::string& str) {

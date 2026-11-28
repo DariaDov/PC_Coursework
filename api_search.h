@@ -10,6 +10,8 @@ using namespace simdjson;
 
 #define MAX_SEARCH_RESULT 10
 #define TAG_SCORE_MUL 2
+#define QUERY "query"
+#define MODE "mode"
 
 using ScoreMap = std::map<int, int>;
 
@@ -144,7 +146,25 @@ std::string get_search_result(const std::string& query, std::function<void(int, 
     return json;
 }
 
+bool check_search_params(const dom::element& params) {
+    simdjson::dom::element field;
+    auto error = params[QUERY].get(field);
+    if (error == simdjson::NO_SUCH_FIELD || !params[QUERY].is_string()) {
+        return false;
+    }
+    error = params[MODE].get(field);
+    if (error == simdjson::NO_SUCH_FIELD || !params[MODE].is_string()) {
+        return false;
+    }
+    return true;
+}
+
 void search_request(int socket, const KeyValueMap& header_map, std::string& body, std::function<void(int, std::string&)> callback = nullptr) {
+    if (index_stat.documents == 0) {
+        send_http_response(socket, 409, "Dataset is empty", "");
+        return;
+    }
+
     std::shared_lock index_lock(index_mtx, std::try_to_lock);
 
     if (!index_lock.owns_lock()) {
@@ -152,28 +172,14 @@ void search_request(int socket, const KeyValueMap& header_map, std::string& body
         return;
     }
 
-    if (!header_map.contains(CONTENT_LENGH) || !header_map.contains(CONTENT_TYPE)) {
-        send_http_response(socket, 400, "Bad Request", "Missing Content-Length or Content-Type.\n");
-        return;
-    }
-
-    size_t content_length = std::stoull(header_map.at(CONTENT_LENGH));
-
-    char temp[4096];
-    while (body.size() < content_length) {
-        int bytes = recv(socket, temp, sizeof(temp), 0);
-        if (bytes <= 0) break;
-        body.append(temp, bytes);
-    }
-
-    if (body.size() < content_length) {
-        send_http_response(socket, 400, "Bad Request", "Incomplete request body.\n");
-        return;
-    }
-
     dom::parser parser;
     dom::element params;
     if (get_request_body(socket, header_map, body, parser, params) < 0) {
+        return;
+    }
+
+    if (!check_search_params(params)) {
+        send_http_response(socket, 400, "Bad Request", "Incorrect param name or value\n");
         return;
     }
 

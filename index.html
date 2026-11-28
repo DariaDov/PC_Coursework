@@ -141,7 +141,10 @@
                     })
                 });
                 const text = await response.text();
-                output.textContent = `Successfully indexed`;
+                if (response.status == 200) {
+                    output.textContent = `Successfully indexed`;
+                }
+                else output.textContent = text;
             } catch (err) {
                 output.textContent = `Error: ${err.message}`;
             }
